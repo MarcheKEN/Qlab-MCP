@@ -47,7 +47,8 @@ def _install_mcp_fixture(monkeypatch, tmp_path, source: bytes):
     )
 
     class FakeReader:
-        def get_workspace_settings(self, *, workspace_id, sections, profile):
+        def get_workspace_settings(self, *, workspace_id, sections, profile, mode):
+            assert mode == "summary"
             domain = sections[0]
             live_id = LIVE_NETWORK_ID if domain == "network" else LIVE_MIDI_ID
             return {
@@ -144,6 +145,7 @@ def test_mcp_network_and_midi_refs_preserve_saved_and_osc_provenance(
         (midi_by_id, MIDI_ID, "Keys", LIVE_MIDI_ID, "midi"),
         (midi_by_name, MIDI_ID, "Keys", LIVE_MIDI_ID, "midi"),
     ):
+        assert result["ok"] is True
         configuration = result["data"]["saved_configuration"]
         assert configuration["selection_status"] == "matched"
         assert configuration["source"] == "saved_archive"
@@ -217,6 +219,7 @@ def test_mcp_msc_counts_keep_known_total_separate_from_returned_entries(
 
     complete, = _call_tools([request])
     msc = complete["data"]["saved_configuration"]["msc_broadcast"]
+    assert complete["data"]["overview"]["patches"][0]["name"] == "Current OSC midi"
     assert msc["destination_count"] == 3
     assert msc["returned_count"] == 3
 

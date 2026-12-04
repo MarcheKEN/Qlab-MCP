@@ -60,17 +60,17 @@ def _section(archive: Archive, settings: dict, name: str) -> dict | None:
 
 
 def _collection(archive: Archive, section: dict | None, key: str, limit: int, name: str,
-                diagnostics: list[dict]) -> list:
+                diagnostics: list[dict]) -> tuple[list, int | None]:
     if section is None or key not in section:
         diagnostics.append({"section": name, "code": "missing_collection", "message": f"Saved {name} collection is unavailable."})
-        return []
+        return [], None
     refs = _array(archive, section[key])
     if refs is None:
         diagnostics.append({"section": name, "code": "invalid_collection", "message": f"Saved {name} collection has an unknown format."})
-        return []
+        return [], None
     if len(refs) > limit:
         diagnostics.append({"section": name, "code": "collection_truncated", "message": f"Saved {name} collection exceeds its {limit}-item limit."})
-    return refs[:limit]
+    return refs[:limit], len(refs)
 
 
 def _network_patch(archive: Archive, ref, index: int, diagnostics: list[dict]) -> dict | None:
@@ -83,6 +83,9 @@ def _network_patch(archive: Archive, ref, index: int, diagnostics: list[dict]) -
     if patch_id is None:
         diagnostics.append({"section": "network", "code": "missing_patch_id", "message": "A saved Network patch has no readable identity.", "index": index})
         return None
+    name = _text(archive, payload.get("name"), 255)
+    if name is None:
+        diagnostics.append({"section": "network", "code": "missing_patch_name", "message": "A saved Network patch has no readable name.", "index": index})
     client_states = _array(archive, payload.get("clientStates"))
     destinations = []
     if client_states is None and payload.get("clientStates") is not None:
@@ -115,7 +118,7 @@ def _network_patch(archive: Archive, ref, index: int, diagnostics: list[dict]) -
         diagnostics.append({"section": "network", "code": "opaque_plugin_data", "message": "Opaque Network plugin data is present and was not interpreted.", "index": index})
     return {
         "id": patch_id,
-        "name": _text(archive, payload.get("name"), 255),
+        "name": name,
         "descriptor_identifier": _text(archive, payload.get("deviceIdentifier"), 255),
         "destinations": destinations,
         "destination_count": len(client_states) if client_states is not None else None,
@@ -133,13 +136,16 @@ def _midi_patch(archive: Archive, ref, index: int, diagnostics: list[dict]) -> d
     if patch_id is None:
         diagnostics.append({"section": "midi", "code": "missing_patch_id", "message": "A saved MIDI patch has no readable identity.", "index": index})
         return None
+    name = _text(archive, patch.get("name"), 255)
+    if name is None:
+        diagnostics.append({"section": "midi", "code": "missing_patch_name", "message": "A saved MIDI patch has no readable name.", "index": index})
     device = _mapping(archive, patch.get("deviceDescription"))
     if patch.get("deviceDescription") is not None and device is None:
         diagnostics.append({"section": "midi", "code": "unknown_device_description", "message": "A saved MIDI device description has an unknown format.", "index": index})
     numeric_id = archive.ref(device.get("uniqueID")) if device else None
     return {
         "id": patch_id,
-        "name": _text(archive, patch.get("name"), 255),
+        "name": name,
         "manufacturer": _text(archive, device.get("manufacturer"), 255) if device else None,
         "device_name": _text(archive, device.get("name"), 255) if device else None,
         "long_name": _text(archive, device.get("longName"), 512) if device else None,
@@ -178,9 +184,9 @@ def inspect_saved_show_control_settings(source: bytes) -> dict:
     network = _section(archive, settings, "Network")
     midi = _section(archive, settings, "MIDI")
     events = _section(archive, settings, "Events")
-    network_refs = _collection(archive, network, "networkPatches", MAX_PATCHES, "network", diagnostics)
-    midi_refs = _collection(archive, midi, "midiPatches", MAX_PATCHES, "midi", diagnostics)
-    event_refs = _collection(archive, events, "eventEntries", MAX_MSC_DESTINATIONS, "msc_broadcast", diagnostics)
+    network_refs, _ = _collection(archive, network, "networkPatches", MAX_PATCHES, "network", diagnostics)
+    midi_refs, _ = _collection(archive, midi, "midiPatches", MAX_PATCHES, "midi", diagnostics)
+    event_refs, msc_total = _collection(archive, events, "eventEntries", MAX_MSC_DESTINATIONS, "msc_broadcast", diagnostics)
     network_patches = [item for index, ref in enumerate(network_refs) if (item := _network_patch(archive, ref, index, diagnostics))]
     midi_patches = [item for index, ref in enumerate(midi_refs) if (item := _midi_patch(archive, ref, index, diagnostics))]
     msc_destinations = [item for index, ref in enumerate(event_refs) if (item := _msc_entry(archive, ref, index, diagnostics))]
@@ -198,7 +204,7 @@ def inspect_saved_show_control_settings(source: bytes) -> dict:
         "network_patches": network_patches,
         "midi_patches": midi_patches,
         "msc_broadcast": {"enabled": send_msc, "destinations": msc_destinations,
-                           "destination_count": len(event_refs)},
+                           "destination_count": msc_total, "returned_count": len(msc_destinations)},
         "diagnostics": diagnostics,
         "freshness": "unavailable",
         "document_modified": None,
@@ -212,7 +218,7 @@ def inspect_saved_show_control_settings(source: bytes) -> dict:
 def read_saved_show_control_settings(reader, workspace_id: str) -> dict:
     result = {"status": "unavailable", "source": "saved_archive", "freshness": "unavailable",
               "workspace_id": workspace_id, "network_patches": [], "midi_patches": [],
-              "msc_broadcast": {"enabled": None, "destinations": [], "destination_count": None},
+              "msc_broadcast": {"enabled": None, "destinations": [], "destination_count": None, "returned_count": 0},
               "diagnostics": []}
     try:
         workspace_id = docs._uuid(workspace_id)
@@ -261,6 +267,17 @@ def enrich_saved_show_control_settings(reader, workspace_id: str, domain: str,
             if matches:
                 diagnostics.append({"section": domain, "code": "ambiguous_ref",
                                     "message": "Saved patch reference matches more than one patch."})
+            elif saved.get("status") not in {"ready", "partial"} or any(
+                item.get("section") == domain and item.get("code") in {
+                    "missing_collection", "invalid_collection", "collection_truncated",
+                    "invalid_patch", "missing_patch_id", "missing_patch_name",
+                }
+                for item in diagnostics
+            ) or any(not isinstance(patch.get("id"), str) or not isinstance(patch.get("name"), str)
+                     for patch in patches):
+                selection_status = "not_conclusive"
+                diagnostics.append({"section": domain, "code": "ref_not_conclusive",
+                                    "message": "Saved patch reference absence could not be confirmed because the relevant section was incomplete or unavailable."})
     configuration = {
         "status": saved.get("status", "unavailable"),
         "source": "saved_archive",

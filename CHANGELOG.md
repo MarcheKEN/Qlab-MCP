@@ -5,7 +5,9 @@
 - Add last-saved, read-only Network/MIDI patch configuration to their existing
   workspace settings tools, separate from current OSC observations. Include
   freshness and source metadata; omit passcodes, opaque plugin data and numeric
-  CoreMIDI IDs. Expose saved MSC Broadcast configuration through the MIDI tool.
+  CoreMIDI IDs. Confirm missing exact refs only from complete patch lists, and
+  report the known MSC total separately from decoded entries returned. Expose
+  saved MSC Broadcast configuration through the MIDI tool.
 - Keep existing Network, MIDI and MIDI File cue editors. Block unvalidated
   Network patch/fade writes, MIDI/MIDI File patch assignment and SysEx payload
   writes. Network/MIDI patch CRUD, device assignment, MSC editing and OSC Access

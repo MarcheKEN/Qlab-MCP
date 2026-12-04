@@ -305,6 +305,16 @@ opaque plugin data; MIDI omits numeric CoreMIDI IDs. MIDI settings include the
 saved MSC Broadcast toggle and destinations. These tools do not edit settings,
 change incoming OSC Access/MIDI Controls, contact devices or send messages.
 
+`saved_configuration.selection_status` is `matched`, `ambiguous`, `not_found`,
+`not_conclusive` or `not_requested`. `not_found` means the complete relevant
+patch list was read and the exact name/UUID was absent. An unavailable or
+changing archive, a partial identity list or a capped list returns
+`not_conclusive`; a found patch remains available even when unrelated fields
+make the saved view partial. `msc_broadcast.destination_count` is the known
+total, or `null` when the saved collection could not be counted;
+`returned_count` is the number of decoded destinations in the response. A
+saved archive is a last-saved snapshot and does not establish live OSC state.
+
 Network and MIDI accept an optional exact `ref` for the live OSC detail.
 For Video, call `qlab_get_workspace_video_settings(workspace_id)` first. Its
 default `section="all"` response combines the current OSC overview with

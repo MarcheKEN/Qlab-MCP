@@ -407,6 +407,8 @@ def _execute(reader: Any, action: str, operation: dict, plan: dict, baseline: di
                 confirmed = row["workspace_id"] not in {item["workspace_id"] for item in baseline["inventory"]}
                 result.update(workspace_id=row["workspace_id"], document=row)
         response_sent = response.get("sent") if isinstance(response, dict) else None
+        if action == "save" and not received_response and payload.get("expected_modified") is not True:
+            confirmed = False
         if confirmed and (not received_response or response_sent is True):
             status = {"save": "saved", "close": "closed", "open": "opened"}[action]
             result.update(ok=True, status=status + ("_with_confirmed_timeout" if timed_out else "_with_confirmed_error" if error else ""))

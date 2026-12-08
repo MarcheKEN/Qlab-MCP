@@ -14,6 +14,9 @@
   remain out of scope. No new MCP tools; the surface remains **90 tools: 53 reads
   and 37 gated writes**.
 
+- Avoid reporting a successful workspace save after no reply when the workspace
+  was already clean; an unchanged clean state is not confirmation of a save.
+
 ## 0.4.0 (2026-11-16)
 
 - Read saved Group Playlist and Fade curves with source and freshness. Change a

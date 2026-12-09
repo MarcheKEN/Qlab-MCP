@@ -204,6 +204,34 @@ def test_reply_acknowledgment_without_state_change_is_uncertain(native, monkeypa
     assert [c[0] for c in native.calls].count("save") == 1
 
 
+@pytest.mark.parametrize("error", [RuntimeError("event not sent"), subprocess.TimeoutExpired("osascript", 2)])
+def test_save_exception_without_ack_and_already_clean_is_uncertain(native, monkeypatch, error):
+    native.documents[0]["modified"] = False
+    token = docs.save_workspace(native.reader, WS)["confirm_token"]
+    original = docs._native_request
+
+    def failing(reader, action="inventory", **payload):
+        if action == "save":
+            native.calls.append((action, payload))
+            raise error
+        return original(reader, action, **payload)
+
+    monkeypatch.setattr(docs, "_native_request", failing)
+    result = docs.save_workspace(native.reader, WS, False, token)
+
+    assert result["status"] == "uncertain" and not result["ok"]
+    assert result["document"]["modified"] is False
+    assert [c[0] for c in native.calls].count("save") == 1
+
+
+def test_save_already_clean_with_ack_is_confirmed(native):
+    native.documents[0]["modified"] = False
+    token = docs.save_workspace(native.reader, WS)["confirm_token"]
+    result = docs.save_workspace(native.reader, WS, False, token)
+    assert result["ok"] and result["status"] == "saved"
+    assert [c[0] for c in native.calls].count("save") == 1
+
+
 def test_save_does_not_confirm_without_send_ack_even_when_already_clean(native, monkeypatch):
     native.documents[0]["modified"] = False
     token = docs.save_workspace(native.reader, WS)["confirm_token"]

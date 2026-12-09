@@ -315,7 +315,12 @@ total, or `null` when the saved collection could not be counted;
 `returned_count` is the number of decoded destinations in the response. A
 saved archive is a last-saved snapshot and does not establish live OSC state.
 
-Network and MIDI accept an optional exact `ref` for the live OSC detail.
+Saved inspection requires local QLab **5.5.10/build 5510**. Current OSC
+observations are independent of that saved inspection, and Network and MIDI
+accept an optional exact `ref` for the live OSC detail.
+
+### Video Workspace Settings
+
 For Video, call `qlab_get_workspace_video_settings(workspace_id)` first. Its
 default `section="all"` response combines the current OSC overview with
 `saved_video`, the last-saved local `.qlab5` configuration. The saved view
@@ -783,6 +788,12 @@ inventory. It does not create documents or open alongside an existing workspace.
 Save As or selective-save mode. Its token includes the current document state
 and a bounded file fingerprint. The QLab `modified` flag is a dirty indicator,
 not an edit revision, so concurrent edits while already dirty are not detected.
+For an already clean workspace, confirmation requires an event acknowledgement
+and fresh readback of the same workspace as clean at the same existing path.
+Without a response, confirmation requires a verified transition from modified
+to clean at that path. The readback checks document state and path existence.
+The fingerprint is a preflight check.
+
 `qlab_close_workspace` accepts only a clean document and uses `saving no`; it
 will never discard dirty changes. Both require an inactive workspace in Edit
 Mode, use one native event and verify a new inventory. Do not retry a timeout;
@@ -1458,7 +1469,7 @@ multiple play-count edits verify the full cumulative slice inventory.
 | Audio | Healthy media for timing; exact output patch and known channel bounds for Levels. Cue-owned objects require a matching UUID inventory and proven absence of an Audio Map. Integrated Fade exposes saved flags, not undocumented curves. |
 | Mic | Exact input/output patch selection, Levels and cue-owned Objects. `channels`/`channelOffset` are conditional on a clean local saved patch and an exact CoreAudio device/capacity match. |
 | Light | Commands must resolve completely against the current workspace Light patch. Collate/Subcontroller/duration use the same confirmations; no light execution. |
-| Fade | Cue/patch targets must resolve in the workspace. Values and activation flags must fit the target; relative silence and removing the last active parameter are rejected. Capture from target stays excluded without a complete expected snapshot. |
+| Fade | Supported visual cue targets must resolve in the workspace. Audio cue targets, patch-target mode and audio level edits are blocked. Values and activation flags must fit the target; relative silence and removing the last active parameter are rejected. Capture from target stays excluded without a complete expected snapshot. |
 | Network | `customString` is opaque saved text. Network patch assignment and all Network fade fields are blocked pending descriptor-specific destination checks and a 5.5.10 save/reopen/readback. Device Definition parameters stay blocked without metadata. |
 | MIDI | Saved Voice/MSC/SysEx only. Byte aliases/status and 7/14-bit ranges are checked. MIDI patch assignment and SysEx payload writes are blocked pending populated-patch and payload round-trip evidence. MSC command-dependent fields stay blocked without activation metadata. |
 | MIDI File | Existing absolute file path, MIDI Type 0/1 header, healthy readable timing. Patch assignment stays blocked pending endpoint validation; Type 2 is rejected. |

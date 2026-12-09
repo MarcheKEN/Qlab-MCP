@@ -10,6 +10,9 @@ crossfade duration also use the saved local archive under a guarded close,
 replace and reopen workflow. Network and MIDI settings include a separate,
 read-only view of last-saved patch configuration.
 
+Version **0.5.0** is available from `main` via the Git installation below.
+No GitHub Release has been published for this version.
+
 **Developed and tested with QLab 5.5.10 on macOS.** Other QLab versions may
 behave differently and have not been validated by this project.
 
@@ -336,7 +339,7 @@ saved state and do not execute cues.
 | `qlab_edit_devamp_cues` | Configure Devamp targets and saved behavior. |
 | `qlab_get_fade_cues` | List Fade cues within one Cue List. |
 | `qlab_get_fade_cue_details` | Read Fade targets and supported level/geometry settings. |
-| `qlab_edit_fade_cues` | Configure compatible Fade targets, parameters and flags. |
+| `qlab_edit_fade_cues` | Edit Basics, Triggers and validated visual Fade targets and settings. Audio cue targets, patch-target mode and audio level edits are blocked. |
 
 </details>
 
@@ -348,7 +351,7 @@ saved state and do not execute cues.
 | `qlab_get_midi_cues` | List MIDI and MIDI File cues, with optional type filtering. |
 | `qlab_get_midi_cue_details` | Read MIDI message settings or MIDI File settings. |
 | `qlab_edit_midi_cues` | Configure supported saved MIDI messages. |
-| `qlab_edit_midi_file_cues` | Assign MIDI files and edit supported timing/patch settings. |
+| `qlab_edit_midi_file_cues` | Assign MIDI files and edit supported timing settings. MIDI patch assignment is blocked. |
 | `qlab_get_timecode_cues` | List Timecode cues within one Cue List. |
 | `qlab_get_timecode_cue_details` | Read MTC/LTC configuration and patch references. |
 | `qlab_edit_timecode_cues` | Configure saved Timecode values and supported outputs. |

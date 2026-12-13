@@ -29,3 +29,21 @@ order, three request examples and the final report format.
 Do not add raw OSC, AppleScript, `/live`, Audio Maps, Script compilation, output
 signals or cue execution to this workflow. If MCP tools are unavailable, report
 the limitation; the skill is guidance, not a substitute transport.
+
+## Timing and specialist checks
+
+Read only the relevant specialists.
+[Audio](../qlab-audio-authoring/SKILL.md) covers trims, exits and routing.
+[Video](../qlab-video-authoring/SKILL.md) covers Stages, opacity and residual
+state. [Light](../qlab-light-authoring/SKILL.md) covers fixture roles, layers
+and chases.
+
+- **Prefer** a Timeline with independent pre-waits for offsets from the block
+  start. For a dependent chain, use continuation and pre/post-waits when they
+  express the intended timing directly.
+- **Avoid** replacing a purposeful manual GO or a distinct, reusable timing
+  event with a baked offset. Keep Wait cues that serve a clear purpose.
+- **Check** the preceding cue, start reference, continuation at the exit,
+  nested Group modes and manual GO boundaries. Read the resulting order and
+  timing. For early GO, compare both routes through the sequence on paper
+  before any separately authorized rehearsal.

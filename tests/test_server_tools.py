@@ -1121,7 +1121,7 @@ def test_fastmcp_initialization_reports_project_version_and_universal_guidance()
             return client.initialize_result
 
     initialize_result = asyncio.run(initialize())
-    assert initialize_result.serverInfo.version == "0.5.0"
+    assert initialize_result.serverInfo.version == server_module.__version__
     instructions = initialize_result.instructions
     assert instructions
     for phrase in (

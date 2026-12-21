@@ -362,10 +362,10 @@ EXPECTED_FASTMCP_TOOL_CONTRACTS = {'qlab_get_fonts': {
                                                   'idempotentHint': False,
                                                   'openWorldHint': True,
                                                   'readOnlyHint': False},
-                                  'input_schema_hash': '87941f4b1504645a27f2332e7791d83c1091c894fe52af26c1dbf55229fb267c',
-                                  'output_schema_hash': '12573ab3c34f0974c9245594b5dbc752ac1717003946758cb6baadb4c15909b7',
+                                  'input_schema_hash': '0be8d260547cce9b54c103b6c706835e421bd5507193d7776ccb1d012e57c61d',
+                                  'output_schema_hash': 'ab828b2706fb68016618a8e57c58982d56c780719689ac1a54678d16dfa0f408',
                                   'tags': ['gated-write', 'qlab', 'settings', 'video'],
-                                  'timeout': 60.0,
+                                  'timeout': 120.0,
                                   'title': 'Edit QLab Video Output Route'},
  'qlab_edit_video_region': {'annotations': {'destructiveHint': True,
                                             'idempotentHint': False,
@@ -380,10 +380,10 @@ EXPECTED_FASTMCP_TOOL_CONTRACTS = {'qlab_get_fonts': {
                                            'idempotentHint': False,
                                            'openWorldHint': True,
                                            'readOnlyHint': False},
-                           'input_schema_hash': '7080c6576d7a4fb92f6dfb248b3c17590fbb2a374dd4b70a594d07b6364e059d',
-                           'output_schema_hash': '12573ab3c34f0974c9245594b5dbc752ac1717003946758cb6baadb4c15909b7',
+                           'input_schema_hash': '4d24f54416dba2047c67621b9125cd378a8ccde0652301c53334171717adca95',
+                           'output_schema_hash': 'ab828b2706fb68016618a8e57c58982d56c780719689ac1a54678d16dfa0f408',
                            'tags': ['gated-write', 'qlab', 'settings', 'video'],
-                           'timeout': 60.0,
+                           'timeout': 120.0,
                            'title': 'Edit QLab Video Stage'},
  'qlab_edit_workspace_general_settings': {'annotations': {'destructiveHint': True,
                                                           'idempotentHint': False,
@@ -403,7 +403,7 @@ EXPECTED_FASTMCP_TOOL_CONTRACTS = {'qlab_get_fonts': {
                                                 'openWorldHint': True,
                                                 'readOnlyHint': True},
                                 'input_schema_hash': '5acbfc5f33a8dba51ba87a12a3c4778395128c071cfcd0b3b6cf5abc44e6c871',
-                                'output_schema_hash': 'c9eb177b86c5ffce8d64f163312f66ed694b6d6c69c098189070e02cf7e8ea47',
+                                'output_schema_hash': 'b0fae649d6127e88be767c2d56da5c536f5b842d58e464c999b27a5d73870c72',
                                 'tags': ['audio', 'details', 'qlab', 'safe-read'],
                                 'timeout': 20.0,
                                 'title': 'Get QLab Audio Cue Details'},
@@ -493,7 +493,7 @@ EXPECTED_FASTMCP_TOOL_CONTRACTS = {'qlab_get_fonts': {
                                                'openWorldHint': True,
                                                'readOnlyHint': True},
                                'input_schema_hash': '41fc52d498a749c3938a6e440a4473261991b42abe70b01a34d557c74c5fe54c',
-                               'output_schema_hash': '0a7f338d05dcf640bc44acb79fc941ea83b6545e0ae7cebe6cbd2c1dbd94e0f4',
+                               'output_schema_hash': '50d33039ed93e76550cefb10acf89635fe1a15d6097968e61cf334e8ab5f8adc',
                                'tags': ['details', 'fade', 'qlab', 'safe-read'],
                                'timeout': 20.0,
                                'title': 'Get QLab Fade Cue Details'},
@@ -511,7 +511,7 @@ EXPECTED_FASTMCP_TOOL_CONTRACTS = {'qlab_get_fonts': {
                                                 'openWorldHint': True,
                                                 'readOnlyHint': True},
                                 'input_schema_hash': 'ad523aa095115828702227d4e3cdd07569082dad9c1b55525746d1bd8a74f6e7',
-                                'output_schema_hash': '53ba5d831de3cbebb784029c2b9505774a3dd09962ac501e8943e4bee10296eb',
+                                'output_schema_hash': '11ef8e848a4de756cdb2f31e2dfaf0d5649b16a6d8355674bbad25b3d905577a',
                                 'tags': ['details', 'group', 'qlab', 'safe-read'],
                                 'timeout': 20.0,
                                 'title': 'Get QLab Group Cue Details'},
@@ -547,7 +547,7 @@ EXPECTED_FASTMCP_TOOL_CONTRACTS = {'qlab_get_fonts': {
                                               'openWorldHint': True,
                                               'readOnlyHint': True},
                               'input_schema_hash': '972aee57491c2c5543cf1eaf4e1ea4f87baa55ebacdd959c3674fe0eb0c33313',
-                              'output_schema_hash': '5be423f6016b89906b25d8496183b3139fd762465a2e4190fc91562d06be0292',
+                              'output_schema_hash': '1afa77537addb9eb57bdc4b00e94492c1f8d889406a13ba2d866df6f5ce1985b',
                               'tags': ['details', 'mic', 'qlab', 'safe-read'],
                               'timeout': 20.0,
                               'title': 'Get QLab Mic Cue Details'},
@@ -781,8 +781,8 @@ EXPECTED_FASTMCP_TOOL_CONTRACTS = {'qlab_get_fonts': {
                      'output_schema_hash': '16613ad3378154e2b01bb1dabe40ba6d56ff1394ffea2ad960ae14cd775549a5',
                      'tags': ['details', 'inventory', 'qlab', 'query', 'safe-read'],
                      'timeout': 60.0,
-                     'title': 'Query QLab Cues'}}
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_edit_light_patch'] = {'title': 'Edit QLab Light Patch',
+                     'title': 'Query QLab Cues'},
+ 'qlab_edit_light_patch': {'title': 'Edit QLab Light Patch',
  'timeout': 120.0,
  'annotations': {'readOnlyHint': False,
                  'destructiveHint': True,
@@ -790,8 +790,8 @@ EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_edit_light_patch'] = {'title': 'Edit QLab 
                  'openWorldHint': True},
  'tags': ['gated-write', 'qlab', 'workspace'],
  'input_schema_hash': 'b89ab5996947ad5749329b4619a24bc550d2cf2e6d7320e7de0f9b68068c14dc',
- 'output_schema_hash': '82ef96cebaf5fbe16269fd18b0240d78f5b9b90a4155a17eb797115b09148ecf'}
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_get_light_definitions'] = {'title': 'Get QLab Light Definitions',
+ 'output_schema_hash': '82ef96cebaf5fbe16269fd18b0240d78f5b9b90a4155a17eb797115b09148ecf'},
+ 'qlab_get_light_definitions': {'title': 'Get QLab Light Definitions',
  'timeout': 60.0,
  'annotations': {'readOnlyHint': True,
                  'destructiveHint': False,
@@ -799,8 +799,8 @@ EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_get_light_definitions'] = {'title': 'Get Q
                  'openWorldHint': True},
  'tags': ['light', 'qlab', 'safe-read'],
  'input_schema_hash': '126917ba49dfd7a764317e556793ec33bd32c60eefc7cc846dcc9eab355e9538',
- 'output_schema_hash': '82ef96cebaf5fbe16269fd18b0240d78f5b9b90a4155a17eb797115b09148ecf'}
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_edit_light_definitions'] = {'title': 'Edit QLab Light Definitions',
+ 'output_schema_hash': '82ef96cebaf5fbe16269fd18b0240d78f5b9b90a4155a17eb797115b09148ecf'},
+ 'qlab_edit_light_definitions': {'title': 'Edit QLab Light Definitions',
  'timeout': 120.0,
  'annotations': {'readOnlyHint': False,
                  'destructiveHint': True,
@@ -808,16 +808,16 @@ EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_edit_light_definitions'] = {'title': 'Edit
                  'openWorldHint': True},
  'tags': ['gated-write', 'light', 'qlab'],
  'input_schema_hash': 'aa2dc94ec70bd79dc292cbf96b607420406450a131cf376e49904a697557dcb3',
- 'output_schema_hash': '82ef96cebaf5fbe16269fd18b0240d78f5b9b90a4155a17eb797115b09148ecf'}
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_edit_light_cue_curves'] = {
+ 'output_schema_hash': '82ef96cebaf5fbe16269fd18b0240d78f5b9b90a4155a17eb797115b09148ecf'},
+ 'qlab_edit_light_cue_curves': {
     'title': 'Edit QLab Light Cue Curves', 'timeout': 120.0,
     'annotations': {'readOnlyHint': False, 'destructiveHint': True,
                     'idempotentHint': False, 'openWorldHint': True},
     'tags': ['gated-write', 'light', 'qlab'],
     'input_schema_hash': '4c40157d91e40e42344856ab0b58e43ca0e9db014c672c6683e66ec9cd7e1927',
     'output_schema_hash': '82ef96cebaf5fbe16269fd18b0240d78f5b9b90a4155a17eb797115b09148ecf',
-}
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_get_video_output_devices'] = {'title': 'Get QLab Video Output Devices',
+},
+ 'qlab_get_video_output_devices': {'title': 'Get QLab Video Output Devices',
  'timeout': 60.0,
  'annotations': {'readOnlyHint': True,
                  'destructiveHint': False,
@@ -825,8 +825,8 @@ EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_get_video_output_devices'] = {'title': 'Ge
                  'openWorldHint': True},
  'tags': ['devices', 'qlab', 'safe-read', 'settings', 'video'],
  'input_schema_hash': 'e7a05dfd328df12c41f39fefdb7cd6d0365d12b55a0c0a4bba713fe3a1fdc953',
- 'output_schema_hash': '178fb9532c5cf41b1391d22f449566e7b2366b7d9aa66757247cd56810bb9fdd'}
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_get_video_input_patches'] = {'title': 'Get QLab Video Input Patches',
+ 'output_schema_hash': '178fb9532c5cf41b1391d22f449566e7b2366b7d9aa66757247cd56810bb9fdd'},
+ 'qlab_get_video_input_patches': {'title': 'Get QLab Video Input Patches',
  'timeout': 60.0,
  'annotations': {'readOnlyHint': True,
                  'destructiveHint': False,
@@ -834,26 +834,8 @@ EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_get_video_input_patches'] = {'title': 'Get
                  'openWorldHint': True},
  'tags': ['inputs', 'qlab', 'safe-read', 'settings', 'video'],
  'input_schema_hash': '4e87a846d208dd283b9f48dcf0509e1ef58ca5e71dcad87ea96004989bf86bf4',
- 'output_schema_hash': '178fb9532c5cf41b1391d22f449566e7b2366b7d9aa66757247cd56810bb9fdd'}
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_edit_video_stage'] = {'title': 'Edit QLab Video Stage',
- 'timeout': 120.0,
- 'annotations': {'readOnlyHint': False,
-                 'destructiveHint': True,
-                 'idempotentHint': False,
-                 'openWorldHint': True},
- 'tags': ['gated-write', 'qlab', 'settings', 'video'],
- 'input_schema_hash': '4d24f54416dba2047c67621b9125cd378a8ccde0652301c53334171717adca95',
- 'output_schema_hash': 'ab828b2706fb68016618a8e57c58982d56c780719689ac1a54678d16dfa0f408'}
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_edit_video_output_route'] = {'title': 'Edit QLab Video Output Route',
- 'timeout': 120.0,
- 'annotations': {'readOnlyHint': False,
-                 'destructiveHint': True,
-                 'idempotentHint': False,
-                 'openWorldHint': True},
- 'tags': ['gated-write', 'qlab', 'settings', 'video'],
- 'input_schema_hash': '0be8d260547cce9b54c103b6c706835e421bd5507193d7776ccb1d012e57c61d',
- 'output_schema_hash': 'ab828b2706fb68016618a8e57c58982d56c780719689ac1a54678d16dfa0f408'}
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_edit_video_output_devices'] = {'title': 'Edit QLab Video Output Devices',
+ 'output_schema_hash': '178fb9532c5cf41b1391d22f449566e7b2366b7d9aa66757247cd56810bb9fdd'},
+ 'qlab_edit_video_output_devices': {'title': 'Edit QLab Video Output Devices',
  'timeout': 120.0,
  'annotations': {'readOnlyHint': False,
                  'destructiveHint': True,
@@ -861,8 +843,8 @@ EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_edit_video_output_devices'] = {'title': 'E
                  'openWorldHint': True},
  'tags': ['gated-write', 'qlab', 'settings', 'video'],
  'input_schema_hash': 'bbbcb196764e578008607090de75e83d03fd451a8e5beeef3affe776ce55113e',
- 'output_schema_hash': 'ab828b2706fb68016618a8e57c58982d56c780719689ac1a54678d16dfa0f408'}
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_edit_video_input_patches'] = {'title': 'Edit QLab Video Input Patches',
+ 'output_schema_hash': 'ab828b2706fb68016618a8e57c58982d56c780719689ac1a54678d16dfa0f408'},
+ 'qlab_edit_video_input_patches': {'title': 'Edit QLab Video Input Patches',
  'timeout': 120.0,
  'annotations': {'readOnlyHint': False,
                  'destructiveHint': True,
@@ -870,57 +852,82 @@ EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_edit_video_input_patches'] = {'title': 'Ed
                  'openWorldHint': True},
  'tags': ['gated-write', 'qlab', 'settings', 'video'],
  'input_schema_hash': '72a4e68b9497a92f4bc8adc04a7883a56fe6b343e7df23442f4a1b96b8136aa2',
- 'output_schema_hash': 'ab828b2706fb68016618a8e57c58982d56c780719689ac1a54678d16dfa0f408'}
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_edit_saved_cue_settings'] = {'title': 'Edit QLab Saved Cue Settings',
+ 'output_schema_hash': 'ab828b2706fb68016618a8e57c58982d56c780719689ac1a54678d16dfa0f408'},
+ 'qlab_edit_saved_cue_settings': {'title': 'Edit QLab Saved Cue Settings',
  'timeout': 180.0,
  'annotations': {'readOnlyHint': False,
                  'destructiveHint': True,
                  'idempotentHint': False,
                  'openWorldHint': True},
  'tags': ['cue-edit', 'gated-write', 'qlab', 'workspace-document'],
- 'input_schema_hash': '010b1d41eb8dfc676df3d46cc9bf504b44a0ba6dbc1a76beebde38f830aeed76',
- 'output_schema_hash': '428675286213e7e62e173a0d31d7a7bcf57736a18337d096de203a17c18ee6f3'}
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_get_audio_cue_details']['output_schema_hash'] = '9d5015c0b75458a2f670fccc256764277f73cd29ba3e456e5365af968986e2d1'
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_get_fade_cue_details']['output_schema_hash'] = '50d33039ed93e76550cefb10acf89635fe1a15d6097968e61cf334e8ab5f8adc'
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_get_group_cue_details']['output_schema_hash'] = '11ef8e848a4de756cdb2f31e2dfaf0d5649b16a6d8355674bbad25b3d905577a'
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_get_light_cue_details']['output_schema_hash'] = '82a500c283de8d59c340418c5ca577f370896b5cd3046ed735e64288529b85b8'
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_get_mic_cue_details']['output_schema_hash'] = '00c376d463a2c182253302438636cbf963ce93ddd23e372c97aa279aff06ae38'
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_get_video_cue_details']['output_schema_hash'] = 'a6d657d71bbf0aa042b1ae22ae32a704ec5e83826c765aa4a93913a3ec179669'
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_get_audio_patch'] = {
+ 'input_schema_hash': 'efb80ebc07b69b03c1a5568b2455da8f9fdc9b28a349f5268a2daef2a91a2903',
+ 'output_schema_hash': '428675286213e7e62e173a0d31d7a7bcf57736a18337d096de203a17c18ee6f3'},
+ 'qlab_get_audio_patch': {
     'title': 'Get QLab Audio Patch', 'timeout': 60.0,
     'annotations': {'readOnlyHint': True, 'destructiveHint': False,
                     'idempotentHint': True, 'openWorldHint': True},
     'tags': ['audio', 'patches', 'qlab', 'safe-read'],
     'input_schema_hash': 'a4c14f8e8be9e20f4b48d6cf1dea8de3eedab5ea55de011cf634ae9e572efdc6',
     'output_schema_hash': '82ef96cebaf5fbe16269fd18b0240d78f5b9b90a4155a17eb797115b09148ecf',
-}
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_edit_audio_patch'] = {
+},
+ 'qlab_edit_audio_patch': {
     'title': 'Edit QLab Audio Patch', 'timeout': 120.0,
     'annotations': {'readOnlyHint': False, 'destructiveHint': True,
                     'idempotentHint': False, 'openWorldHint': True},
     'tags': ['audio', 'gated-write', 'patches', 'qlab'],
     'input_schema_hash': '77ff5a3b1ca2a9d3be5151ce3fd23f6dabe6504220b8a71967f286a0d88841d6',
     'output_schema_hash': '82ef96cebaf5fbe16269fd18b0240d78f5b9b90a4155a17eb797115b09148ecf',
-}
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_edit_workspace_audio_settings'] = {
+},
+ 'qlab_edit_workspace_audio_settings': {
     'title': 'Edit QLab Workspace Audio Settings', 'timeout': 120.0,
     'annotations': {'readOnlyHint': False, 'destructiveHint': True,
                     'idempotentHint': False, 'openWorldHint': True},
     'tags': ['audio', 'gated-write', 'patches', 'qlab', 'settings'],
     'input_schema_hash': 'c8e6e40f5ceadee9e90248dd660f34c091ba90a236f3d7390aba8ab97cfcae19',
     'output_schema_hash': '82ef96cebaf5fbe16269fd18b0240d78f5b9b90a4155a17eb797115b09148ecf',
+},
+ 'qlab_close_workspace': {
+    'title': 'Close QLab Workspace',
+    'timeout': 30.0,
+    'annotations': {'readOnlyHint': False, 'destructiveHint': True, 'idempotentHint': False, 'openWorldHint': True},
+    'tags': ['gated-write', 'qlab', 'workspace'],
+    'input_schema_hash': '690b41d6e78231d9141b3d5539ee40497aa6bcd5fc1d83c981b631434f504282',
+    'output_schema_hash': '82ef96cebaf5fbe16269fd18b0240d78f5b9b90a4155a17eb797115b09148ecf',
+},
+ 'qlab_get_video_effect_catalogue': {
+    'title': 'Get QLab Video Effect Catalogue',
+    'timeout': 6.0,
+    'annotations': {'readOnlyHint': True, 'destructiveHint': False, 'idempotentHint': True, 'openWorldHint': True},
+    'tags': ['inventory', 'qlab', 'safe-read', 'video'],
+    'input_schema_hash': '470fdc63db2ef71fd816b8034283986dbce04c2f60da9e8964a433171d70e081',
+    'output_schema_hash': '82ef96cebaf5fbe16269fd18b0240d78f5b9b90a4155a17eb797115b09148ecf',
+},
+ 'qlab_get_workspace_document': {
+    'title': 'Get QLab Workspace Document',
+    'timeout': 30.0,
+    'annotations': {'readOnlyHint': True, 'destructiveHint': False, 'idempotentHint': True, 'openWorldHint': True},
+    'tags': ['qlab', 'safe-read', 'workspace'],
+    'input_schema_hash': 'c6bb5fac6574ff867aa6177017ff6d973966fb08778a28b6859f282ad5ed4d46',
+    'output_schema_hash': '82ef96cebaf5fbe16269fd18b0240d78f5b9b90a4155a17eb797115b09148ecf',
+},
+ 'qlab_open_workspace': {
+    'title': 'Open QLab Workspace',
+    'timeout': 30.0,
+    'annotations': {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': False, 'openWorldHint': True},
+    'tags': ['gated-write', 'qlab', 'workspace'],
+    'input_schema_hash': '20a82d1aa7e3415b2d650ac9619f76d22298ff5e44c2cd8cbb61c91cb3aeaa71',
+    'output_schema_hash': '82ef96cebaf5fbe16269fd18b0240d78f5b9b90a4155a17eb797115b09148ecf',
+},
+ 'qlab_save_workspace': {
+    'title': 'Save QLab Workspace',
+    'timeout': 30.0,
+    'annotations': {'readOnlyHint': False, 'destructiveHint': True, 'idempotentHint': False, 'openWorldHint': True},
+    'tags': ['gated-write', 'qlab', 'workspace'],
+    'input_schema_hash': '690b41d6e78231d9141b3d5539ee40497aa6bcd5fc1d83c981b631434f504282',
+    'output_schema_hash': '82ef96cebaf5fbe16269fd18b0240d78f5b9b90a4155a17eb797115b09148ecf',
+},
 }
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_get_workspace_audio_settings']['output_schema_hash'] = '82ef96cebaf5fbe16269fd18b0240d78f5b9b90a4155a17eb797115b09148ecf'
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_get_audio_cue_details']['output_schema_hash'] = 'b0fae649d6127e88be767c2d56da5c536f5b842d58e464c999b27a5d73870c72'
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_get_light_cue_details']['output_schema_hash'] = '69b929f08999f4b743148731b076e86a3afb7977817f75559f40cf0765888ea1'
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_get_mic_cue_details']['output_schema_hash'] = '1afa77537addb9eb57bdc4b00e94492c1f8d889406a13ba2d866df6f5ce1985b'
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_get_video_cue_details']['output_schema_hash'] = 'b5e92fd88fc0616abbc7303df8f83edc6ff05e5443c92188378c23504779cc70'
-EXPECTED_FASTMCP_TOOL_CONTRACTS['qlab_edit_saved_cue_settings']['input_schema_hash'] = 'efb80ebc07b69b03c1a5568b2455da8f9fdc9b28a349f5268a2daef2a91a2903'
-ADDED_TOOL_NAMES = {
-    "qlab_get_video_effect_catalogue", "qlab_get_workspace_document",
-    "qlab_open_workspace", "qlab_save_workspace", "qlab_close_workspace",
-}
-EXPECTED_TOOL_NAMES = set(EXPECTED_FASTMCP_TOOL_CONTRACTS) | ADDED_TOOL_NAMES
+EXPECTED_TOOL_NAMES = set(EXPECTED_FASTMCP_TOOL_CONTRACTS)
 
 EXPECTED_TOOL_CONCEPTS = {
     "qlab_edit_saved_cue_settings": ("Light and Video", "five-minute", "recovery", "Hotkey", "5.5.10"),
@@ -1047,11 +1054,21 @@ def _annotation_contract(tool: Any) -> dict[str, bool | None]:
     }
 
 
-async def _tool_contract_snapshot() -> dict[str, dict[str, Any]]:
-    async with Client(mcp) as client:
-        tools = await client.list_tools()
+@pytest.fixture(scope="module")
+def tools() -> dict[str, Any]:
+    async def inventory():
+        async with Client(mcp) as client:
+            return await client.list_tools()
+
+    listed = asyncio.run(inventory())
+    by_name = {tool.name: tool for tool in listed}
+    assert len(by_name) == len(listed)
+    return by_name
+
+
+async def _tool_contract_snapshot(tools: dict[str, Any]) -> dict[str, dict[str, Any]]:
     snapshot = {}
-    for tool in sorted(tools, key=lambda item: item.name):
+    for tool in tools.values():
         runtime_tool = await mcp.get_tool(tool.name)
         snapshot[tool.name] = {
             "title": tool.title,
@@ -1123,18 +1140,17 @@ def test_fastmcp_initialization_reports_project_version_and_universal_guidance()
     assert "seven inspector tools" not in instructions
 
 
-def test_fastmcp_tool_contract_snapshot_matches_current_public_surface() -> None:
-    actual = asyncio.run(_tool_contract_snapshot())
-    assert {name: actual[name] for name in EXPECTED_FASTMCP_TOOL_CONTRACTS} == EXPECTED_FASTMCP_TOOL_CONTRACTS
-    assert set(actual) == EXPECTED_TOOL_NAMES
+@pytest.fixture(scope="module")
+def tool_contract_snapshot(tools) -> dict[str, dict[str, Any]]:
+    return asyncio.run(_tool_contract_snapshot(tools))
 
 
-def test_fastmcp_metadata_has_nonempty_titles_and_semantic_tags() -> None:
-    async def list_tools():
-        async with Client(mcp) as client:
-            return await client.list_tools()
+def test_fastmcp_tool_contract_snapshot_matches_current_public_surface(tool_contract_snapshot) -> None:
+    assert tool_contract_snapshot == EXPECTED_FASTMCP_TOOL_CONTRACTS
 
-    for tool in asyncio.run(list_tools()):
+
+def test_fastmcp_metadata_has_nonempty_titles_and_semantic_tags(tools) -> None:
+    for tool in tools.values():
         assert tool.title
         tags = set((tool.meta or {}).get("fastmcp", {}).get("tags", []))
         assert "qlab" in tags
@@ -1148,9 +1164,10 @@ def test_fastmcp_metadata_has_nonempty_titles_and_semantic_tags() -> None:
         for tool_name, contract in sorted(EXPECTED_FASTMCP_TOOL_CONTRACTS.items())
     ],
 )
-def test_fastmcp_annotation_matrix_is_explicit(tool_name: str, expected_annotations: dict[str, bool]) -> None:
-    snapshot = asyncio.run(_tool_contract_snapshot())
-    assert snapshot[tool_name]["annotations"] == expected_annotations
+def test_fastmcp_annotation_matrix_is_explicit(
+    tool_contract_snapshot, tool_name: str, expected_annotations: dict[str, bool],
+) -> None:
+    assert tool_contract_snapshot[tool_name]["annotations"] == expected_annotations
 
 
 def test_fastmcp_cross_referenced_tool_names_exist() -> None:
@@ -1242,12 +1259,7 @@ def test_audio_write_tool_call_shapes_remain_explicit() -> None:
         assert set(inspect.signature(getattr(server_module, tool_name)).parameters) == parameter_names
 
 
-def test_read_tool_limit_schemas_are_strict_and_bounded() -> None:
-    async def list_tools():
-        async with Client(mcp) as client:
-            return {tool.name: tool for tool in await client.list_tools()}
-
-    tools = asyncio.run(list_tools())
+def test_read_tool_limit_schemas_are_strict_and_bounded(tools) -> None:
     expected = {
         ("qlab_get_workspace_overview", "max_depth"): (0, 5),
         ("qlab_get_workspace_overview", "max_cues"): (1, 5000),
@@ -1625,12 +1637,7 @@ def test_delete_cues_fastmcp_forwards_recursive_container(monkeypatch) -> None:
     assert result.structured_content["preserved_container_id"] == "22222222-2222-4222-8222-222222222222"
 
 
-def test_fastmcp_tool_descriptions_keep_agent_behavior_concepts() -> None:
-    async def list_tools():
-        async with Client(mcp) as client:
-            return await client.list_tools()
-
-    tools = {tool.name: tool for tool in asyncio.run(list_tools())}
+def test_fastmcp_tool_descriptions_keep_agent_behavior_concepts(tools) -> None:
     assert set(tools) == set(EXPECTED_TOOL_CONCEPTS)
     for tool_name, concepts in EXPECTED_TOOL_CONCEPTS.items():
         description = (tools[tool_name].description or "").casefold()
@@ -1638,38 +1645,38 @@ def test_fastmcp_tool_descriptions_keep_agent_behavior_concepts() -> None:
             assert concept.casefold() in description, f"{tool_name} description lost concept: {concept!r}"
 
 
-def test_fastmcp_tool_contract_keeps_safety_annotations_and_output_schemas() -> None:
-    async def list_tools():
-        async with Client(mcp) as client:
-            return await client.list_tools()
-
-    tools = {tool.name: tool for tool in asyncio.run(list_tools())}
-    write_tools = {"qlab_edit_audio_cues", "qlab_edit_mic_cues", "qlab_edit_light_cues", "qlab_edit_fade_cues", "qlab_edit_network_cues", "qlab_edit_midi_cues", "qlab_edit_midi_file_cues", "qlab_edit_timecode_cues", "qlab_edit_script_cues", "qlab_edit_video_cues", "qlab_edit_camera_cues", "qlab_edit_text_cues", "qlab_create_cue_lists", "qlab_edit_cue_lists", "qlab_create_cues", "qlab_edit_devamp_cues", "qlab_edit_target_cues", "qlab_edit_control_cues", "qlab_edit_group_cues", "qlab_edit_workspace_general_settings", "qlab_edit_audio_patch", "qlab_edit_workspace_audio_settings", "qlab_edit_video_output_route", "qlab_edit_video_stage", "qlab_edit_video_region", "qlab_move_cues", "qlab_move_cue_lists", "qlab_delete_cues", "qlab_open_workspace", "qlab_save_workspace", "qlab_close_workspace", "qlab_edit_light_patch", "qlab_edit_light_definitions", "qlab_edit_light_cue_curves"}
-    write_tools |= {"qlab_edit_video_output_devices", "qlab_edit_video_input_patches", "qlab_edit_saved_cue_settings"}
+def test_fastmcp_tool_contract_keeps_safety_annotations_and_output_schemas(tools) -> None:
+    write_tools = {
+        "qlab_close_workspace", "qlab_create_cue_lists", "qlab_create_cues",
+        "qlab_delete_cues", "qlab_edit_audio_cues", "qlab_edit_audio_patch",
+        "qlab_edit_camera_cues", "qlab_edit_control_cues", "qlab_edit_cue_lists",
+        "qlab_edit_devamp_cues", "qlab_edit_fade_cues", "qlab_edit_group_cues",
+        "qlab_edit_light_cue_curves", "qlab_edit_light_cues", "qlab_edit_light_definitions",
+        "qlab_edit_light_patch", "qlab_edit_mic_cues", "qlab_edit_midi_cues",
+        "qlab_edit_midi_file_cues", "qlab_edit_network_cues", "qlab_edit_saved_cue_settings",
+        "qlab_edit_script_cues", "qlab_edit_target_cues", "qlab_edit_text_cues",
+        "qlab_edit_timecode_cues", "qlab_edit_video_cues", "qlab_edit_video_input_patches",
+        "qlab_edit_video_output_devices", "qlab_edit_video_output_route", "qlab_edit_video_region",
+        "qlab_edit_video_stage", "qlab_edit_workspace_audio_settings", "qlab_edit_workspace_general_settings",
+        "qlab_move_cue_lists", "qlab_move_cues", "qlab_open_workspace",
+        "qlab_save_workspace",
+    }
+    non_destructive_writes = {"qlab_create_cue_lists", "qlab_create_cues", "qlab_open_workspace"}
     read_only_tools = EXPECTED_TOOL_NAMES - write_tools
 
     for tool_name in read_only_tools:
         assert tools[tool_name].annotations.readOnlyHint is True, f"{tool_name} lost readOnlyHint"
-        if tool_name != "qlab_delete_cues":
-            assert tools[tool_name].annotations.destructiveHint is False, f"{tool_name} became destructive"
+        assert tools[tool_name].annotations.destructiveHint is False, f"{tool_name} became destructive"
         assert tools[tool_name].outputSchema, f"{tool_name} lost outputSchema"
 
     for tool_name in write_tools:
         assert tools[tool_name].annotations.readOnlyHint is False, f"{tool_name} was marked read-only"
-        if tool_name in {"qlab_edit_audio_cues", "qlab_edit_mic_cues", "qlab_edit_light_cues", "qlab_edit_fade_cues", "qlab_edit_network_cues", "qlab_edit_midi_cues", "qlab_edit_midi_file_cues", "qlab_edit_timecode_cues", "qlab_edit_script_cues", "qlab_edit_video_cues", "qlab_edit_camera_cues", "qlab_edit_text_cues", "qlab_edit_devamp_cues", "qlab_edit_target_cues", "qlab_edit_control_cues", "qlab_edit_group_cues", "qlab_edit_cue_lists", "qlab_edit_workspace_general_settings", "qlab_edit_audio_patch", "qlab_edit_workspace_audio_settings", "qlab_edit_video_output_route", "qlab_edit_video_stage", "qlab_edit_video_region", "qlab_move_cues", "qlab_move_cue_lists", "qlab_delete_cues", "qlab_save_workspace", "qlab_close_workspace", "qlab_edit_light_patch", "qlab_edit_light_definitions", "qlab_edit_light_cue_curves", "qlab_edit_video_output_devices", "qlab_edit_video_input_patches", "qlab_edit_saved_cue_settings"}:
-            assert tools[tool_name].annotations.destructiveHint is True
-        else:
-            assert tools[tool_name].annotations.destructiveHint is False, f"{tool_name} became destructive"
+        assert tools[tool_name].annotations.destructiveHint is (tool_name not in non_destructive_writes), tool_name
         assert tools[tool_name].annotations.idempotentHint is False, f"{tool_name} was marked idempotent"
         assert tools[tool_name].outputSchema, f"{tool_name} lost outputSchema"
 
 
-def test_edit_cues_fastmcp_schema_keeps_batch_contract() -> None:
-    async def list_tools():
-        async with Client(mcp) as client:
-            return await client.list_tools()
-
-    tools = {tool.name: tool for tool in asyncio.run(list_tools())}
+def test_edit_cues_fastmcp_schema_keeps_batch_contract(tools) -> None:
     update_schema = tools["qlab_edit_control_cues"].inputSchema
     update_properties = update_schema["properties"]
     update_items = update_properties["updates"]["items"]
@@ -1864,104 +1871,8 @@ def test_qlab_edit_group_cues_fastmcp_response_keeps_structured_group_failure(mo
     assert item["after"]["mode"] == 3
 
 
-def test_tool_metadata_exposes_titles_descriptions_and_read_only_annotations() -> None:
-    async def list_tools():
-        async with Client(mcp) as client:
-            return await client.list_tools()
-
-    tools = {tool.name: tool for tool in asyncio.run(list_tools())}
-    assert set(tools) == {
-        "qlab_get_fonts",
-        "qlab_analyze_audio_file",
-        "qlab_search_media_files",
-        "qlab_get_video_effect_catalogue",
-        "qlab_get_audio_patch",
-        "qlab_get_workspace_document",
-        "qlab_open_workspace",
-        "qlab_save_workspace",
-        "qlab_close_workspace",
-        "qlab_edit_light_patch",
-        "qlab_edit_video_output_devices", "qlab_edit_video_input_patches",
-        "qlab_get_light_definitions",
-        "qlab_edit_light_definitions",
-        "qlab_edit_light_cue_curves",
-        "qlab_edit_saved_cue_settings",
-        "qlab_edit_audio_cues",
-        "qlab_edit_mic_cues",
-        "qlab_edit_light_cues",
-        "qlab_edit_fade_cues",
-        "qlab_edit_network_cues",
-        "qlab_edit_midi_cues",
-        "qlab_edit_midi_file_cues",
-        "qlab_edit_timecode_cues",
-        "qlab_edit_script_cues",
-
-        "qlab_edit_video_cues",
-        "qlab_edit_camera_cues",
-        "qlab_edit_text_cues",
-        "qlab_edit_control_cues",
-        "qlab_edit_group_cues",
-        "qlab_edit_devamp_cues",
-        "qlab_edit_target_cues",
-        "qlab_get_fade_cue_details",
-        "qlab_get_fade_cues",
-        "qlab_get_midi_cue_details",
-        "qlab_get_midi_cues",
-        "qlab_get_network_cue_details",
-        "qlab_get_network_cues",
-        "qlab_get_script_cue_details",
-        "qlab_get_script_cues",
-        "qlab_get_timecode_cue_details",
-        "qlab_get_timecode_cues",
-        "qlab_get_control_cues",
-        "qlab_get_control_cue_details",
-        "qlab_get_light_cues",
-        "qlab_get_light_cue_details",
-        "qlab_get_group_cues",
-        "qlab_get_group_cue_details",
-        "qlab_get_video_cues",
-        "qlab_get_video_cue_details",
-        "qlab_get_text_cues",
-        "qlab_get_text_cue_details",
-        "qlab_get_camera_cues",
-        "qlab_get_camera_cue_details",
-        "qlab_get_mic_cues",
-        "qlab_get_mic_cue_details",
-        "qlab_get_audio_cues",
-        "qlab_get_audio_cue_details",
-        "qlab_get_cue_lists",
-        "qlab_get_cue_list_details",
-        "qlab_get_cue_cart_details",
-        "qlab_check_connection",
-        "qlab_get_workspace_overview",
-        "qlab_get_workspace_status",
-        "qlab_get_workspace_general_settings",
-        "qlab_get_workspace_audio_settings",
-        "qlab_get_workspace_video_settings",
-        "qlab_get_video_stage",
-        "qlab_get_video_output_route",
-        "qlab_get_video_output_devices",
-        "qlab_get_video_input_patches",
-        "qlab_get_video_region",
-        "qlab_get_workspace_light_settings",
-        "qlab_get_workspace_network_settings",
-        "qlab_get_workspace_midi_settings",
-        "qlab_query_cues",
-        "qlab_get_cue_details",
-        "qlab_check_write_readiness",
-        "qlab_create_cues",
-        "qlab_create_cue_lists",
-        "qlab_edit_cue_lists",
-        "qlab_edit_workspace_general_settings",
-        "qlab_edit_audio_patch",
-        "qlab_edit_workspace_audio_settings",
-        "qlab_edit_video_output_route",
-        "qlab_edit_video_stage",
-        "qlab_edit_video_region",
-        "qlab_move_cues",
-        "qlab_move_cue_lists",
-        "qlab_delete_cues",
-    }
+def test_tool_metadata_exposes_titles_descriptions_and_read_only_annotations(tools) -> None:
+    assert set(tools) == EXPECTED_TOOL_NAMES
 
     check = tools["qlab_check_connection"]
     assert check.title == "Check QLab Connection"
@@ -2237,12 +2148,8 @@ def test_tool_metadata_exposes_titles_descriptions_and_read_only_annotations() -
     assert "verification_failed" in delete.outputSchema["properties"]["status"]["enum"]
 
 
-def test_workspace_settings_tool_schema_and_annotations_are_conservative() -> None:
-    async def list_tools():
-        async with Client(mcp) as client:
-            return await client.list_tools()
-
-    tool = next(tool for tool in asyncio.run(list_tools()) if tool.name == "qlab_edit_workspace_general_settings")
+def test_workspace_settings_tool_schema_and_annotations_are_conservative(tools) -> None:
+    tool = tools["qlab_edit_workspace_general_settings"]
     schema = tool.inputSchema
     assert schema["properties"]["workspace_id"]["format"] == "uuid"
     operation_schema = schema["properties"]["operation"]

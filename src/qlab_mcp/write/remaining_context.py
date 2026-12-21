@@ -8,6 +8,7 @@ import struct
 
 from ..audio_limits import validate_audio_level_limits
 from . import control
+from .groups import _is_uuid
 from .remaining import COMMON, _depend, _finite, _fingerprint, _raw, _reference, _time_seconds, _scalar, read
 
 PATCH_ROUTES = {'audioOutputPatchID': 'settings/audio/patchList',
@@ -319,7 +320,22 @@ def validate(reader, ws, uid, family, operations, before, *, phase_limits=None):
             deps['timecode_selector_times'] = times
             deps['cues'][uid].pop('endTime', None)
         if 'outputType' in names:
-            deps['timecode_output_snapshot'] = control._try_read_update_values(reader, ws, uid, ['outputType', 'framerate', 'startTime', 'endTime', 'midiPatchID', 'audioOutputPatchID', 'ltcChannel'])[0]
+            # A mode switch also depends on the currently inactive destination.
+            keys = ['startTime', 'endTime', 'midiPatchID', 'audioOutputPatchID', 'ltcChannel']
+            snapshot = control._read(reader, ws, uid, ['uniqueID', 'type', 'outputType', 'framerate', *keys])
+            mode = snapshot.get('outputType')
+            channel = snapshot.get('ltcChannel')
+            if (snapshot.get('type') != 'Timecode' or type(mode) is not int or mode not in (0, 1)
+                    or not control._same(mode, before['outputType']) or not control._same(mode, context['outputType'])
+                    or type(snapshot.get('framerate')) is not int or snapshot['framerate'] != fmt):
+                raise ValueError('Timecode mode or frame rate is unavailable or inconsistent.')
+            if (not all(_is_uuid(snapshot.get(k)) for k in ('midiPatchID', 'audioOutputPatchID'))
+                    or type(channel) is not int or channel < 0):
+                raise ValueError('Timecode output switch requires both patch UUIDs and the LTC channel.')
+            start, end = snapshot.get('startTime'), snapshot.get('endTime')
+            if not isinstance(start, str) or not isinstance(end, str) or _time_seconds(start, fmt) > _time_seconds(end, fmt):
+                raise ValueError('Timecode output switch requires valid start and end times.')
+            deps['cues'][uid].update({k: snapshot[k] for k in keys})
         if names & {'startTime', 'endTime'}:
             times = _depend(reader, ws, uid, ['startTime', 'endTime'], deps)
             start, end = changes.get('startTime', times['startTime']), changes.get('endTime', times['endTime'])

@@ -521,6 +521,9 @@ def read(reader, ws, uid, keys, changes=None):
             value = _read_input_patch_id(reader, ws, uid)
         else:
             value = _scalar(reader, ws, uid, 'framerate' if key == 'timecodeFrameRate' else key)
+        if (base['type'] == 'Timecode' and key in {'outputType', 'timecodeFrameRate', 'framerate', 'ltcChannel'}
+                and type(value) is not int):
+            raise ValueError(f'Timecode {key} readback must be an integer.')
         if key == 'preservePitch' and type(value) is int and value in (0, 1):
             value = bool(value)
         values[key] = value
@@ -640,6 +643,8 @@ def preflight(reader, ws, item, family, *, phase_limits=None):
     deps['routes'] = {route: _fingerprint(payload) for route, payload in deps['routes'].items()}
     for op in operations:
         snapshot = selector_snapshot(reader, ws, uid, family, op['property'])
+        if op['property'] == 'outputType' and not _timecode_output_matches(snapshot, before['outputType'], deps['cues'][uid]):
+            raise ValueError('Timecode output settings changed during preflight.')
         if snapshot is not None:
             before['selector_effects'] = snapshot
             deps['selector'] = {'family': family, 'property': op['property'], 'snapshot': snapshot}
@@ -715,7 +720,17 @@ def check_dependencies(reader, ws, uid, dependencies):
             raise ValueError('Media file changed after dry run.')
 
 
-def matches(key, actual, wanted, dependencies, reader, ws, uid):
+def _timecode_output_fields(mode):
+    route = ['audioOutputPatchID', 'ltcChannel'] if mode == 1 else ['midiPatchID']
+    return ['timecodeFrameRate', 'startTime', 'endTime', *route]
+
+
+def _timecode_output_matches(snapshot, mode, baseline):
+    expected = {key: baseline[key] for key in _timecode_output_fields(mode)}
+    return control._same(snapshot, {**expected, 'outputType': mode})
+
+
+def matches(key, actual, wanted, dependencies, reader, ws, uid, *, selector_effects=None):
     if key in {'startTime', 'endTime'} and isinstance(wanted, str):
         fmt = dependencies.get('timecode_frame_rate')
         if fmt is not None and isinstance(actual, str):
@@ -728,6 +743,8 @@ def matches(key, actual, wanted, dependencies, reader, ws, uid):
         minimum = dependencies.get('audio_minimum')
         return minimum is not None and control._same(actual, minimum)
     matched = control._same(actual, wanted)
+    if matched and key == 'outputType':
+        return _timecode_output_matches(selector_effects, wanted, dependencies['cues'][uid])
     if matched and key == 'fileTarget' and wanted:
         matched = _scalar(reader, ws, uid, 'isBroken') is False
     if matched and key.startswith('doLevel/') and 'fade_activation' in dependencies:
@@ -838,7 +855,7 @@ def selector_snapshot(reader, ws, uid, family, property_name):
                ['command', 'commandFormat', 'deviceID'] if mode == 2 else ['rawString'] if mode == 3 else [])
     if family == 'timecode' and property_name in {'outputType', 'timecodeFrameRate'}:
         output = _scalar(reader, ws, uid, 'outputType')
-        keys = ['outputType', 'timecodeFrameRate', 'startTime', 'endTime'] + (['audioOutputPatchID', 'ltcChannel'] if output == 1 else ['midiPatchID'])
+        keys = ['outputType', *_timecode_output_fields(output)]
     if keys is None:
         return None
     values = read(reader, ws, uid, keys)

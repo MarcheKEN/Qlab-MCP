@@ -246,8 +246,9 @@ See [security and privacy](SECURITY.md).
 Expand a category to see its tools. Each tool appears once below. Exact
 parameters, capability gates and examples are in the [full tool catalogue](docs/user/tools.md)
 and [agent workflows](docs/user/agent-workflows.md). Cue-family inventories are
-scoped to one Cue List and include nested Groups; all edits below configure
-saved state and do not execute cues.
+scoped to one Cue List and include nested Groups. OSC edits change the open
+workspace. Save separately to persist them. Saved-file transactions write the
+document directly and verify it after reopening. Cue edits do not execute cues.
 
 <details>
 <summary><strong>Workspace and discovery</strong> — 6 tools</summary>

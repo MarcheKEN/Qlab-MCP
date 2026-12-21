@@ -1414,11 +1414,17 @@ scalar/indexed destinations, with typed selectors and no setter values. It does
 not enumerate every crosspoint, object or parameter. Use the technical profile
 for free text and file paths. Inspect errors, unknown values and capabilities.
 
-All nine editors keep `workspace_id`, `updates`, `dry_run`. Supply 1–50 distinct
-UUIDs of the same family. Each update contains optional typed `properties`,
-optional typed `operations` (at most 50 per cue), and `confirm_gates`. An indexed
-operation contains `property` and its typed `args`. Operations-only requests are
-supported. Empty edits, null properties, arbitrary OSC, duplicate destinations,
+All nine editors take `workspace_id`, `updates` and `dry_run`. Supply 1–50
+distinct cue UUIDs of the same family. Check `allowed_properties` before editing.
+
+- **Audio and Mic** accept `properties`, up to 50 indexed `operations` per cue,
+  or both. Each operation contains `property` and its typed `args`.
+- **Fade and Network** require `properties` only. The schema allows up to 50
+  operations per cue, but every indexed variant is currently blocked.
+- **Light, MIDI, MIDI File, Timecode and Script** require `properties` only.
+  Omit `operations` because its maximum length is zero.
+
+Empty edits, explicit null properties, arbitrary OSC, duplicate destinations,
 overlapping aggregates/components and aliases addressing the same setter fail.
 
 Example Audio dry run (replace UUIDs with resolved exact values):
@@ -1473,7 +1479,7 @@ multiple play-count edits verify the full cumulative slice inventory.
 | Network | `customString` is opaque saved text. Network patch assignment and all Network fade fields are blocked pending descriptor-specific destination checks and a 5.5.10 save/reopen/readback. Device Definition parameters stay blocked without metadata. |
 | MIDI | Saved Voice/MSC/SysEx only. Byte aliases/status and 7/14-bit ranges are checked. MIDI patch assignment and SysEx payload writes are blocked pending populated-patch and payload round-trip evidence. MSC command-dependent fields stay blocked without activation metadata. |
 | MIDI File | Existing absolute file path, MIDI Type 0/1 header, healthy readable timing. Patch assignment stays blocked pending endpoint validation; Type 2 is rejected. |
-| Timecode | `startTime` and `endTime` are SMPTE strings such as `"01:00:01:00"`, not numeric seconds. The current cue format validates SMPTE/drop-frame. Positive LTC channels require a known patch output bound; observed channel zero is not writable. QLab may normalize end time on frame-rate change while preserving duration. |
+| Timecode | Switching `outputType` requires a consistent mode, frame rate, start/end times, both MTC and LTC patch UUIDs and the LTC channel. Readback checks the selected destination. This verifies cue settings only. Use SMPTE strings such as `"01:00:01:00"` for `startTime` and `endTime`. The current cue format validates SMPTE/drop-frame. Positive LTC channel edits require a known patch output bound. Observed channel zero is read-only. QLab may normalize end time on frame-rate change while preserving duration. |
 | Script | Basics and supported OSC/native Triggers. Source remains read-only; no compilation. |
 
 Capabilities distinguish `gated`, `blocked`, `pending_validation` and

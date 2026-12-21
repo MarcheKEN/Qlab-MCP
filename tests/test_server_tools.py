@@ -1149,6 +1149,34 @@ def test_fastmcp_tool_contract_snapshot_matches_current_public_surface(tool_cont
     assert tool_contract_snapshot == EXPECTED_FASTMCP_TOOL_CONTRACTS
 
 
+def test_indexed_edit_guidance_matches_schema_and_capabilities(tools) -> None:
+    from qlab_mcp.write.remaining import FAMILIES, capabilities
+
+    for family in FAMILIES:
+        caps = capabilities(family)
+        tool = tools[caps["tool"]]
+        updates = tool.inputSchema["properties"]["updates"]
+        operations = updates["items"]["properties"]["operations"]
+        assert updates["maxItems"] == caps["max_cues"] == 50
+        assert operations["maxItems"] == caps["max_indexed_operations_per_cue"]
+        indexed = {
+            variant["properties"]["property"]["const"]
+            for variant in operations["items"].get("oneOf", [])
+        }
+        assert bool(indexed) == bool(operations["maxItems"]), tool.name
+        if indexed.intersection(caps["allowed_properties"]):
+            assert "50 indexed" in tool.description, tool.name
+        else:
+            assert "properties only" in tool.description, tool.name
+            assert "50 indexed" not in tool.description, tool.name
+            if indexed:
+                assert indexed.issubset(caps["blocked_properties"]), tool.name
+                assert "indexed operations are blocked" in tool.description, tool.name
+
+    assert "MIDI" not in tools["qlab_edit_mic_cues"].description
+    assert "MIDI Type 0/1" in tools["qlab_edit_midi_file_cues"].description
+
+
 def test_fastmcp_metadata_has_nonempty_titles_and_semantic_tags(tools) -> None:
     for tool in tools.values():
         assert tool.title

@@ -1,6 +1,6 @@
 # Public MCP Tools
 
-QLab MCP 0.5.2rc2 exposes exactly 90 tools on the current development branch: 53 reads and 37 gated writes. This page is a compact human
+QLab MCP 0.5.2rc3 exposes exactly 90 tools on the current development branch: 53 reads and 37 gated writes. This page is a compact human
 catalogue; decorated functions, generated schemas, and
 `tests/test_server_tools.py` remain the source of truth for exact parameters,
 annotations, and result models.

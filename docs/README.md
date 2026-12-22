@@ -1,6 +1,6 @@
 # QLab-MCP Documentation
 
-Current development version: **0.5.2rc2**. Older version numbers in dated reports
+Current development version: **0.5.2rc3**. Older version numbers in dated reports
 and archive titles describe historical evidence.
 
 Start here, then follow the folder index nearest to the work you are doing.

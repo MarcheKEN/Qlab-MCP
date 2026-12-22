@@ -1,6 +1,6 @@
 # Current Project State — 2026-12-22
 
-## Integration candidate — 0.5.2rc2
+## Integration candidate — 0.5.2rc3
 
 The standard server keeps the 90 tool schemas from 0.5.1. The Group tool
 description distinguishes Group changes from list edits. Offline regressions

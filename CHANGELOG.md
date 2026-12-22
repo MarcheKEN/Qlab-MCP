@@ -1,7 +1,14 @@
 # Changelog
 
-## 0.5.2rc2 (Unreleased)
+## 0.5.2rc3 (Unreleased)
 
+- Recheck document confirmation expiry under the reservation lock and
+  immediately before dispatching Open, Save or Close.
+- Resolve the workspace once per typed cue edit readiness check. Require
+  the exact UUID before connecting at each phase, including when the read
+  cache is disabled. Keep the per-setter permission and activity checks.
+- Skip FastMCP's startup banner and its PyPI update check when launching
+  via `qlab-mcp` or `python -m qlab_mcp.server`.
 - Report an expired General settings confirmation as invalid if it expires
   during the final recheck. Reserve the replay error for a previously used
   token. Both failures block the write.

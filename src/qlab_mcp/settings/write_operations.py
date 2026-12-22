@@ -24,6 +24,7 @@ SETTINGS_TOKEN_VERSION = 1
 SETTINGS_TOKEN_TTL_SECONDS = 300
 _SETTINGS_TOKEN_SECRET = secrets.token_bytes(32)
 _SETTINGS_TOKENS = ConfirmationStore()
+_TOKEN_EXPIRED = "confirm_token has expired."
 
 
 def _canonical_float32(value: int | float) -> float:
@@ -57,7 +58,7 @@ def _activity_snapshot(reader: Any, workspace_id: str) -> dict[str, Any]:
 def _consume_settings_token(token: str, payload: dict[str, Any]) -> str | None:
     error = _SETTINGS_TOKENS.reserve(token, payload.get("expires_at", 0))
     if error == "expired":
-        return "confirm_token has expired."
+        return _TOKEN_EXPIRED
     if error == "consumed":
         return "confirmation_already_consumed: workspace settings confirm_token has already been used."
     return None
@@ -102,7 +103,7 @@ def _token_error(
     if error or payload is None:
         return None, f"confirm_token is invalid ({error or 'malformed'})."
     if not isinstance(payload.get("expires_at"), int) or payload["expires_at"] <= int(time.time()):
-        return None, "confirm_token has expired."
+        return None, _TOKEN_EXPIRED
     expected = _token_payload(workspace_id, operation, baseline, requested_value, spec)
     for key in ("workspace_id", "operation", "registry_version", "requested_wire_type"):
         if payload.get(key) != expected[key]:
@@ -281,12 +282,15 @@ class WorkspaceSettingsWriteMixin:
                 )
             consume_error = _consume_settings_token(request.confirm_token, payload)
             if consume_error:
+                expired = consume_error == _TOKEN_EXPIRED
                 return self._settings_result(
                     request, workspace, False, fresh_baseline, None, planned, [], readiness=readiness,
                     activity=fresh_activity, warnings=warnings, status="preflight_failed",
-                    errors={"confirm_token": consume_error}, error_code="QLAB_SETTINGS_CONFIRM_TOKEN_REPLAY",
+                    errors={"confirm_token": consume_error},
+                    error_code="QLAB_SETTINGS_CONFIRM_TOKEN_INVALID" if expired else "QLAB_SETTINGS_CONFIRM_TOKEN_REPLAY",
                     suggested_action="Run a fresh dry-run to obtain a single-use token.",
-                    message="Workspace Settings write was blocked because the token was already consumed.",
+                    message=("Workspace Settings write was blocked because the token expired." if expired
+                             else "Workspace Settings write was blocked because the token was already consumed."),
                 )
         except Exception as exc:
             return self._settings_result(

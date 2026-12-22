@@ -520,12 +520,16 @@ def test_workspace_settings_replay_and_inconclusive_readback_are_explicit(monkey
     first = reader.edit_general_settings(
         WORKSPACE_ID, "minGoTime", 0.4, dry_run=False, confirm_token=dry.confirm_token
     )
-    replay = reader.edit_general_settings(
-        WORKSPACE_ID, "minGoTime", 0.4, dry_run=False, confirm_token=dry.confirm_token
-    )
     assert first.status == "updated"
-    assert replay.status == "preflight_failed"
-    assert replay.executed_operations == []
+    for baseline, code in ((0.4, "INVALID"), (0.2, "REPLAY")):
+        reader.value = baseline
+        replay = reader.edit_general_settings(
+            WORKSPACE_ID, "minGoTime", 0.4, dry_run=False, confirm_token=dry.confirm_token
+        )
+        assert replay.status == "preflight_failed"
+        assert replay.error_code == f"QLAB_SETTINGS_CONFIRM_TOKEN_{code}"
+        assert replay.executed_operations == []
+    assert [args for _, args in reader.calls if args] == [(0.4,)]
 
     unavailable = _SettingsFakeReader(readback_error=True)
     dry = unavailable.edit_general_settings(WORKSPACE_ID, "minGoTime", 0.4, dry_run=True)
@@ -538,21 +542,36 @@ def test_workspace_settings_replay_and_inconclusive_readback_are_explicit(monkey
     assert setter_calls == [(0.4,)]
 
 
-def test_workspace_settings_expired_token_is_rejected_before_setter(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("during_recheck", [False, True])
+def test_workspace_settings_expired_token_is_rejected_before_setter(
+    monkeypatch: pytest.MonkeyPatch, during_recheck: bool,
+) -> None:
     import time
     import qlab_mcp.settings.write_operations as write_operations
 
     monkeypatch.setattr(write_operations, "check_write_readiness", lambda *_: {"ok": True, "status": "ready"})
-    monkeypatch.setattr(write_operations, "ensure_write_ready", lambda *_: WORKSPACE_ID)
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)
     reader = _SettingsFakeReader()
     dry = reader.edit_general_settings(WORKSPACE_ID, "minGoTime", 0.4, dry_run=True)
-    now = time.time()
-    monkeypatch.setattr(write_operations.time, "time", lambda: now + 301)
+
+    def expire(*_args: object) -> str:
+        nonlocal now
+        now += write_operations.SETTINGS_TOKEN_TTL_SECONDS
+        return WORKSPACE_ID
+
+    monkeypatch.setattr(write_operations, "ensure_write_ready", expire)
+    if not during_recheck:
+        expire()
     result = reader.edit_general_settings(
         WORKSPACE_ID, "minGoTime", 0.4, dry_run=False, confirm_token=dry.confirm_token
     )
 
     assert result.status == "preflight_failed"
+    assert result.errors == {"confirm_token": "confirm_token has expired."}
+    assert result.error_code == "QLAB_SETTINGS_CONFIRM_TOKEN_INVALID"
+    assert "consumed" not in result.message
+    assert not reader.setter_done
     assert result.executed_operations == []
 
 

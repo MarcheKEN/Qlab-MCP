@@ -963,8 +963,9 @@ uses the order simulated by earlier items. No destination parent is accepted.
 ```
 
 Review the complete plan, then repeat the same request with `dry_run=false`
-and the exact `confirm:moveCueLists:v1` token. It expires after five minutes
-and binds the reviewed root order, moved contents, workspace and placements.
+and the single-use `confirm:moveCueLists:v1` token. It expires after five
+minutes and binds the root order, moved contents, workspace and placements.
+After admission, even a batch with no changes needs a new preview to repeat.
 Pass the returned token value directly; copying or shortening it by hand
 invalidates its signature before any OSC command is sent.
 Real execution requires write readiness, Edit Mode and an idle workspace.
@@ -992,8 +993,9 @@ uncached `valuesForKeys` before issuing or accepting its confirmation token.
 `qlab_move_cues` accepts 1–50 UUID-only source cues. For List/Group placement,
 provide exactly one of `destination_index`, `before_cue_id`, `after_cue_id`, or
 `position`; Cart coordinates require both `cart_row` and `cart_column` and no
-linear placement field. Use the exact `confirm:moveCues:v1` token from the
-reviewed dry-run.
+linear placement field. Use the single-use `confirm:moveCues:v1` token from
+the reviewed dry run within five minutes. After admission, even a no-op
+consumes the token. On failure, inspect the current order before a new preview.
 
 Each source `cue_id` must be unique within the batch. An anchor
 (`before_cue_id`/`after_cue_id`) or `destination_parent_id` cannot point to a cue

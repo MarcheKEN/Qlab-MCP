@@ -633,7 +633,20 @@ def test_move_cues_executes_fifty_in_order(monkeypatch: pytest.MonkeyPatch) -> N
     assert [cue["uniqueID"] for cue in children] == list(reversed(cue_ids))
 
 
-def test_move_cues_dry_run_issues_reusable_dedicated_token() -> None:
+def test_move_cues_noop_consumes_one_confirmation(monkeypatch):
+    reader = MovePlanReader()
+    monkeypatch.setattr(move_helpers, "ensure_write_ready", lambda *_: None)
+    moves = [{"cue_id": reader.first_id, "position": "first"}]
+    plan = move_cues(reader, reader.workspace_id, moves, True)
+    first = move_cues(reader, reader.workspace_id, moves, False, plan["confirm_token"])
+    repeat = move_cues(reader, reader.workspace_id, moves, False, plan["confirm_token"])
+    assert first["ok"] and first["results"][0]["reply_status"] == "skipped_no_op"
+    assert repeat["status"] == "preflight_failed" and "already" in repeat["errors"]["confirm_token"]
+    fresh = move_cues(reader, reader.workspace_id, moves, True)
+    assert move_cues(reader, reader.workspace_id, moves, False, fresh["confirm_token"])["ok"]
+
+
+def test_move_cues_dry_run_issues_distinct_dedicated_tokens() -> None:
     reader = MovePlanReader()
     first = move_cues(
         reader,

@@ -274,6 +274,24 @@ def test_structure_read_failure_preserves_progress(reader, phase):
         assert result["pending_cue_ids"] == result["uncertain_cue_ids"] == []
 
 
+@pytest.mark.parametrize("uncertain", [False, True])
+def test_root_confirmation_stays_consumed_when_order_is_unchanged(reader, uncertain):
+    moves = [{"cue_id": row["uniqueID"], "position": "last"} for row in reader.roots]
+    original = list(reader.roots)
+    if uncertain:
+        def lost_reply(address, index):
+            reader.sent.append((address, index))
+            raise RuntimeError("transport lost")
+        reader.client.request = lost_reply
+    plan = module.move_cue_lists(reader, reader.workspace_id, moves, True)
+    result = module.move_cue_lists(reader, reader.workspace_id, moves, False, plan["confirm_token"])
+    assert result["ok"] is (not uncertain) and reader.roots == original
+    assert len(reader.sent) == (1 if uncertain else len(moves))
+    repeat = module.move_cue_lists(reader, reader.workspace_id, moves, False, plan["confirm_token"])
+    assert repeat["status"] == "preflight_failed" and "already" in repeat["errors"]["confirm_token"]
+    assert len(reader.sent) == (1 if uncertain else len(moves))
+
+
 def test_root_move_requires_readiness(reader, monkeypatch):
     def fail(*args):
         raise UnsafeWriteOperationError("Edit Mode required")

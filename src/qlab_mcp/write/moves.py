@@ -16,6 +16,7 @@ from ..cues.refs import CONTAINER_CUE_TYPES
 from ..errors import OscTimeoutError, QLabReplyError, UnsafeWriteOperationError
 from ..runtime.read_cache import invalidate_workspace_reads
 from .safety import ensure_write_ready, resolve_dry_run
+from .tokens import ConfirmationStore
 
 
 LINEAR_PLACEMENT_FIELDS = ("destination_index", "before_cue_id", "after_cue_id", "position")
@@ -23,6 +24,7 @@ MAX_BATCH_MOVES = 50
 MOVE_TOKEN_TTL_SECONDS = 300
 MOVE_CONVERGENCE_DEADLINES_SECONDS = (0.0, 0.25, 0.5, 1.0, 2.0, 4.0, 6.0, 8.0, 10.0)
 _MOVE_TOKEN_SECRET = secrets.token_bytes(32)
+_MOVE_TOKENS = ConfirmationStore()
 _LINEAR_PARENT_TYPES = {"Cue List", "Group"}
 _CART_PARENT_TYPES = {"Cue Cart", "Cart"}
 
@@ -257,6 +259,17 @@ def move_cues(
             errors={"readiness": str(exc)}, message="Cue move readiness preflight failed.",
         )
     payload, token_error = _decode_token(confirm_token, family="moveCueLists" if _root_moves else "moveCues")
+    cart = any(item["kind"] == "cart" for item in plan)
+    if token_error or payload is None or not isinstance(confirm_token, str):
+        token_error = token_error or "move confirmation token is required."
+    elif payload.get("binding") != _token_binding(workspace, plan):
+        token_error = "move confirmation token does not match current workspace and planned batch."
+    elif not cart:
+        reservation = _MOVE_TOKENS.reserve(confirm_token, payload["expires_at"])
+        if reservation == "expired":
+            token_error = "move confirmation token has expired."
+        elif reservation == "consumed":
+            token_error = "move confirmation token has already been used."
     if token_error:
         return _result(
             ok=False,
@@ -269,19 +282,7 @@ def move_cues(
             errors={"confirm_token": token_error},
             message="Cue move real execution was rejected before any mutating OSC command.",
         )
-    if payload.get("binding") != _token_binding(workspace, plan):
-        return _result(
-            ok=False,
-            status="preflight_failed",
-            workspace_id=workspace,
-            dry_run=False,
-            requested_count=len(moves),
-            failed_count=len(moves),
-            results=plan,
-            errors={"confirm_token": "move confirmation token does not match current workspace and planned batch."},
-            message="Cue move real execution was rejected before any mutating OSC command.",
-        )
-    if any(item["kind"] == "cart" for item in plan):
+    if cart:
         return _result(
             ok=False,
             status="runtime_blocked",
@@ -909,7 +910,7 @@ def _decode_token(token: str | None, *, family: str = "moveCues") -> tuple[dict[
         return None, "move confirmation token payload is invalid."
     if payload.get("family", "moveCues") != family:
         return None, "move confirmation token family is invalid."
-    if payload["expires_at"] < int(time.time()):
+    if payload["expires_at"] <= int(time.time()):
         return None, "move confirmation token has expired."
     return payload, None
 

@@ -4,6 +4,7 @@
 
 - Reject indirect Group cycles before issuing move confirmations. Reuse
   the previous simulated order at each step and keep fresh move readbacks.
+  Accept each cue or root move confirmation once, including no-op batches.
 - Recheck number availability on one fresh tree per batch phase, after
   checking Light pull dependencies. Preserve per-cue verification.
 - Invalidate affected workspace reads after attempted cue edits, moves,

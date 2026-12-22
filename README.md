@@ -2,7 +2,7 @@
 
 **Give AI agents tools to inspect, create and edit QLab workspaces.**
 
-QLab MCP **0.5.2rc1** connects an MCP-compatible agent to QLab 5, primarily through
+QLab MCP **0.5.2rc2** connects an MCP-compatible agent to QLab 5, primarily through
 OSC. It can organize cues, configure supported properties and inspect workspace
 settings. Selected local functions use fixed AppleScript bridges on macOS.
 Selected Light, Video and Audio settings, saved cue settings, and Playlist

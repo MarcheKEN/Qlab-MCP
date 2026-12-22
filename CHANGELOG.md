@@ -1,7 +1,10 @@
 # Changelog
 
-## 0.5.2rc1 (Unreleased)
+## 0.5.2rc2 (Unreleased)
 
+- Report an expired General settings confirmation as invalid if it expires
+  during the final recheck. Reserve the replay error for a previously used
+  token. Both failures block the write.
 - Reject indirect Group cycles before issuing move confirmations. Reuse
   the previous simulated order at each step and keep fresh move readbacks.
   Accept each cue or root move confirmation once, including no-op batches.

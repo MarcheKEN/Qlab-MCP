@@ -283,10 +283,12 @@ command; archive/native acceptance does not prove hardware silence or behavior.
 
 ### Move
 
-`qlab_move_cues` uses exact UUID targets and one dedicated
-`confirm:moveCues:v1` token. Moves are sequential and non-atomic; fresh
-parent/order readback determines whether a timeout converged. Recovery requires
-inspection and a new dry-run/token.
+`qlab_move_cues` and `qlab_move_cue_lists` use exact UUIDs and separate,
+single-use five-minute tokens (`confirm:moveCues:v1` and
+`confirm:moveCueLists:v1`). Admission to the sequential executor consumes
+the token, even when the placement is already correct. A batch can partially
+succeed. Check fresh parent and order readbacks after a timeout. Recovery
+requires inspection and a new dry run and token.
 
 ### Delete
 

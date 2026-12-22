@@ -28,7 +28,8 @@ PATH = f"/workspace/{WS}/settings/video/routeID/{ROUTE.upper()}"
 class Reader(WorkspaceSettingsWriteMixin, ObjectSettingsWriteMixin):
     def __init__(self) -> None:
         self.client = SimpleNamespace(config=SimpleNamespace(write_dry_run_default=True))
-        self._read_cache = SimpleNamespace(clear=lambda: None)
+        self.invalidations = []
+        self._read_cache = SimpleNamespace(invalidate_workspace=lambda client, ws: self.invalidations.append(ws))
         self.data = {PATH: {"uniqueID": ROUTE}, PATH + "/enableGuides": False,
                      f"/workspace/{WS}/settings/audio/maxVolume": 12,
                      f"/workspace/{WS}/settings/audio/minVolume": -60}
@@ -71,6 +72,7 @@ def test_one_setter_token_and_readback():
     assert plan.status == "dry_run" and plan.baseline is False and not reader.setters
     done = call(reader, dry=False, token=plan.confirm_token)
     assert done.status == "updated" and done.readback is True and len(reader.setters) == 1
+    assert reader.invalidations == [WS]
     restore = reader.edit_object_setting(WS, "route", {"route_id": ROUTE},
                                          VideoRouteGuidesOperation(kind="enableGuides", value=False), True, None)
     assert restore.status == "dry_run"
@@ -255,6 +257,7 @@ def test_audio_patch_batch_uses_one_token_and_verifies_each_setter():
     assert done.verification["matched"]
     assert [entry["status"] for entry in done.executed_operations] == ["ok", "ok", "ok", "ok"]
     assert [entry["value"] for entry in done.readback] == [-3, -6, True, True]
+    assert reader.invalidations == [WS] * 4
     assert reader.setters == [
         (path + "/level/1/1", (-3,)),
         (path + "/level/2/1", (-6,)),
@@ -308,6 +311,7 @@ def test_audio_patch_batch_stops_after_uncertain_readback():
     reader.fail_readback = True
     result = reader.edit_audio_patch_batch(WS, patch, batch, dry_run=False, confirm_token=plan.confirm_token)
     assert result.status == "verification_inconclusive" and result.retry_unsafe
+    assert reader.invalidations == [WS]
     assert reader.setters == [(path + "/level/1/1", (-3,))]
     assert [entry["status"] for entry in result.executed_operations] == ["ok"]
 
@@ -332,6 +336,7 @@ def test_audio_patch_batch_reports_partial_write_if_later_setter_cannot_be_prepa
     assert result.status == "verification_failed" and result.retry_unsafe
     assert reader.setters == [(path + "/level/1/1", (-3,))]
     assert [entry["status"] for entry in result.executed_operations] == ["ok", "preparation_failed"]
+    assert reader.invalidations == [WS]
 
 
 def test_audio_patch_batch_sends_negative_infinity_when_baseline_is_numeric_floor():

@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from qlab_mcp.config import QLabConfig
 from qlab_mcp.errors import OscPreparationError, OscTimeoutError
 from qlab_mcp.models import UpdateCuesResult
+from qlab_mcp.qlab import QLabReader
 from qlab_mcp.write import control as writes
 
 WS, START, WAIT, MEMO, TARGET, LIST = [str(UUID(int=n)).upper() for n in range(1, 7)]
@@ -30,7 +31,7 @@ class Reader:
                   "timecodeTrigger/bits": 0, "timecodeTrigger/text": "1:00:00:00"}
             for i, (uid, kind) in enumerate([(START, "Start"), (WAIT, "Wait"), (MEMO, "Memo"), (TARGET, "Audio")])
         }
-        self.values[LIST] = {"uniqueID": LIST, "type": "Cue List", "timecodeSMPTEFormat": 3}
+        self.values[LIST] = {"uniqueID": LIST, "type": "Cue List", "number": "", "timecodeSMPTEFormat": 3}
         for uid in (START, WAIT, MEMO, TARGET):
             self.values[uid]["timecodeTrigger"] = dict(hours=1, minutes=0, seconds=0, frames=0, bits=0)
         self.setters = []
@@ -142,6 +143,15 @@ def test_duplicates_and_bounds(reader):
             writes.edit_control_cues(reader, WS, items, True)
 
 
+@pytest.mark.parametrize("failure,expected", [(None, 1), ("prepare", 0), ("timeout", 1), ("mismatch", 1)])
+def test_edit_invalidates_only_after_possible_write(reader, failure, expected):
+    calls = []
+    reader._read_cache = SimpleNamespace(invalidate_workspace=lambda client, ws: calls.append(ws))
+    reader.fail = failure
+    execute(reader, [request(name="changed"), request(WAIT, name="second")])
+    assert calls == [WS] * expected
+
+
 def test_token_replay_and_stale_baseline(reader):
     items = [request(name="changed")]
     result = execute(reader, items)
@@ -173,6 +183,56 @@ def test_preparation_timeout_and_stop(reader, failure, expected):
     else:
         assert not result["ok"] and len(reader.setters) == expected
         assert result["results"][1]["status"] == "planned"
+
+
+@pytest.fixture
+def uncached(monkeypatch):
+    class Client:
+        config = QLabConfig(enable_write=True, passcode="test", cache_ttl=0)
+        calls = []
+        cues = Reader()
+        replace_after = None
+
+        def request(self, address, *args, **kwargs):
+            self.calls.append(address)
+            if address == "/workspaces":
+                changed = self.calls.count(f"/workspace/{WS}/showMode") == self.replace_after
+                data = [{"uniqueID": LIST, "displayName": WS} if changed else {"uniqueID": WS, "displayName": "Demo"}]
+            elif address.endswith("/connect"):
+                data = "ok:view|edit"
+            elif address.endswith("/showMode"):
+                data = False
+            else:
+                return self.cues._request(address, *args, **kwargs)
+            return SimpleNamespace(status="ok", data=data)
+
+    reader = QLabReader(Client())
+    monkeypatch.setattr(reader, "get_running_cues", reader.client.cues.get_running_cues)
+    monkeypatch.setattr(reader, "read_cue_values", reader.client.cues.read_cue_values)
+    return reader
+
+
+def test_uncached_edit_resolves_once_per_readiness_check(uncached):
+    result = execute(uncached, [request(WAIT, name="new")])
+    assert result["ok"] and len(uncached.client.cues.setters) == 1
+    checks = [address for address in uncached.client.calls if "/cue_id/" not in address]
+    # Preview, execution preflight, confirmation and immediately before the setter.
+    assert checks == ["/workspaces", f"/workspace/{WS}/connect", f"/workspace/{WS}/showMode"] * 4
+
+
+def test_readiness_diagnostic_still_resolves_display_name(uncached):
+    readiness = uncached.check_write_readiness("Demo")
+    assert readiness["ok"] and readiness["workspace_id"] == WS
+
+
+@pytest.mark.parametrize("after", [0, 1, 2, 3])
+def test_uncached_edit_rejects_display_name_in_place_of_uuid(uncached, after):
+    uncached.client.replace_after = after
+    items = [request(WAIT, name="new")]
+    result = execute(uncached, items) if after else writes.edit_control_cues(uncached, WS, items, True)
+    assert not result["ok"] and not uncached.client.cues.setters
+    assert uncached.client.calls[-1] == "/workspaces"
+    assert f"/workspace/{LIST}/connect" not in uncached.client.calls
 
 
 def test_activity_and_readiness(reader, monkeypatch):
@@ -371,3 +431,94 @@ def test_timecode_cumulative_component_setters_advance_baseline(reader):
     assert result['ok'] and len(reader.setters)==2
     assert reader.values[START]['timecodeTrigger']['hours']==2
     assert reader.values[START]['timecodeTrigger']['frames']==5
+
+
+@pytest.mark.parametrize("problem", [None, "occupied", "incomplete", "missing_source", "missing_number"])
+def test_number_validation_once_at_end_of_each_phase(reader, monkeypatch, problem):
+    calls = []
+
+    def snapshot(*args):
+        calls.append(True)
+        nodes = {k: v.copy() for k, v in reader.values.items()}
+        if len(calls) == 3:
+            if problem == "occupied":
+                nodes[TARGET]["number"] = "new1"
+            elif problem == "incomplete":
+                nodes[TARGET].pop("type")
+            elif problem == "missing_source":
+                del nodes[WAIT]
+            elif problem == "missing_number":
+                nodes[TARGET].pop("number")
+        return {"nodes": nodes}
+
+    monkeypatch.setattr(writes, "_read_snapshot", snapshot)
+    result = execute(reader, [request(number="new1"), request(WAIT, number="new2")])
+    assert len(calls) == 3
+    assert result["ok"] is (problem is None)
+    assert len(reader.setters) == (0 if problem else 2)
+
+
+def test_number_collision_identifies_the_affected_row(reader, monkeypatch):
+    monkeypatch.setattr(writes, "_read_snapshot", lambda *args: {"nodes": reader.values})
+    result = writes.edit_control_cues(reader, WS, [
+        request(number="free"), request(WAIT, number=reader.values[TARGET]["number"])
+    ], True)
+    first, second = result["results"]
+    assert not result["ok"] and not first["errors"] and second["errors"]
+    assert all("confirm_token" not in op for row in result["results"] for op in row["planned_operations"])
+    assert not reader.setters
+
+
+def test_renumber_uses_canonical_tree_keys_and_preserves_osc_uuid(reader):
+    uid = "ABCD1234-5555-4444-BBBB-00000000CAFE"
+    reader.values[uid] = dict(reader.values[MEMO], uniqueID=uid, number="old")
+    reader.get_cue_lists = lambda *_a, **_kw: {"cue_lists": [reader.values[LIST]]}
+    reader.get_cue_children = lambda *_a, **_kw: {"children": [reader.values[uid]]}
+
+    result = execute(reader, [request(uid, number="new")])
+    assert result["ok"] and reader.setters == [(uid, "number", ("new",))]
+    assert writes.edit_control_cues(reader, WS, [request(uid, number="new")], True)["ok"]
+
+
+def test_concurrent_confirmations_reserve_the_whole_batch_once(reader, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    items = [request(name="old"), request(WAIT, name="old")]
+    plan = writes.edit_control_cues(reader, WS, items, True)
+    for item, result in zip(items, plan["results"], strict=True):
+        item["confirm_gates"] = [op["confirm_token"] for op in result["planned_operations"]]
+    ready = Barrier(2, timeout=5)
+    original = writes._preflight
+
+    def synchronized_preflight(*args, **kwargs):
+        result = original(*args, **kwargs)
+        if str(args[2].cue_id) == WAIT:
+            ready.wait()
+        return result
+
+    monkeypatch.setattr(writes, "_preflight", synchronized_preflight)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(writes.edit_control_cues, reader, WS, items, False) for _ in range(2)]
+        results = [future.result(timeout=10) for future in futures]
+
+    assert sorted(result["ok"] for result in results) == [False, True]
+    failure = next(result for result in results if not result["ok"])
+    assert "already reserved" in failure["results"][0]["errors"]["confirmation"]
+    assert [uid for uid, _, _ in reader.setters] == [START, WAIT]
+
+
+def test_expiry_during_final_recheck_rejects_all_setters(reader, monkeypatch):
+    from types import SimpleNamespace
+
+    clock = SimpleNamespace(monotonic=writes.time.monotonic, time=lambda: 100)
+    monkeypatch.setattr(writes, "time", clock)
+    items = [request(name="first"), request(WAIT, name="second")]
+    plan = writes.edit_control_cues(reader, WS, items, True)
+    for item, result in zip(items, plan["results"], strict=True):
+        item["confirm_gates"] = [op["confirm_token"] for op in result["planned_operations"]]
+    monkeypatch.setattr(writes, "ensure_write_ready", lambda *_: setattr(clock, "time", lambda: 100 + writes._TTL))
+
+    result = writes.edit_control_cues(reader, WS, items, False)
+    assert not result["ok"] and "expired" in result["results"][0]["errors"]["confirmation"]
+    assert not reader.setters

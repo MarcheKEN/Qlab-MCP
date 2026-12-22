@@ -1,6 +1,6 @@
 # QLab-MCP Documentation
 
-Current development version: **0.5.1**. Older version numbers in dated reports
+This guide covers **0.5.2**. Older version numbers in dated reports
 and archive titles describe historical evidence.
 
 Start here, then follow the folder index nearest to the work you are doing.
@@ -19,6 +19,7 @@ Local `skills/` and `.superpowers/` directories are ignored and not distributed.
 - [Public tools](user/tools.md)
 - [Agent workflows](user/agent-workflows.md)
 - [Workspace review and authoring](user/workspace-authoring.md)
+- [Rehearsal simulator for offline tests](user/rehearsal-simulator.md)
 
 ## Status
 

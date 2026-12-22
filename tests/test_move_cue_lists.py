@@ -80,6 +80,24 @@ def test_sequential_batch_and_noop(reader):
     assert [root["uniqueID"] for root in reader.roots] == [str(UUID(int=i)) for i in [3, 2, 1]]
 
 
+def test_root_execution_does_not_replay_every_prior_move(reader, monkeypatch):
+    moves = [{"cue_id": row["uniqueID"], "position": "last"} for row in reader.roots]
+    original = list(reader.roots)
+    resolved = []
+    resolve = module._resolved_index
+
+    def track(children, move):
+        resolved.append(move["cue_id"])
+        return resolve(children, move)
+
+    monkeypatch.setattr(module, "_resolved_index", track)
+    result = execute(reader, moves)
+    assert result["ok"] and reader.roots == original
+    assert len(reader.sent) == len(moves)
+    # Preview and revalidation each simulate and plan. Execution advances once.
+    assert len(resolved) <= 5 * len(moves)
+
+
 def test_root_reference_can_target_an_earlier_move(reader):
     moves = [
         {"cue_id": str(UUID(int=3)), "position": "first"},
@@ -254,6 +272,24 @@ def test_structure_read_failure_preserves_progress(reader, phase):
     else:
         assert result["moved_count"] == 1 and len(result["results"]) == 1
         assert result["pending_cue_ids"] == result["uncertain_cue_ids"] == []
+
+
+@pytest.mark.parametrize("uncertain", [False, True])
+def test_root_confirmation_stays_consumed_when_order_is_unchanged(reader, uncertain):
+    moves = [{"cue_id": row["uniqueID"], "position": "last"} for row in reader.roots]
+    original = list(reader.roots)
+    if uncertain:
+        def lost_reply(address, index):
+            reader.sent.append((address, index))
+            raise RuntimeError("transport lost")
+        reader.client.request = lost_reply
+    plan = module.move_cue_lists(reader, reader.workspace_id, moves, True)
+    result = module.move_cue_lists(reader, reader.workspace_id, moves, False, plan["confirm_token"])
+    assert result["ok"] is (not uncertain) and reader.roots == original
+    assert len(reader.sent) == (1 if uncertain else len(moves))
+    repeat = module.move_cue_lists(reader, reader.workspace_id, moves, False, plan["confirm_token"])
+    assert repeat["status"] == "preflight_failed" and "already" in repeat["errors"]["confirm_token"]
+    assert len(reader.sent) == (1 if uncertain else len(moves))
 
 
 def test_root_move_requires_readiness(reader, monkeypatch):

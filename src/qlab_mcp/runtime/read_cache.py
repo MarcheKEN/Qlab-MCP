@@ -23,6 +23,10 @@ class _InflightEntry:
     value: Any = None
     error: BaseException | None = None
 
+    def cancel(self) -> None:
+        self.error = RuntimeError("Read cache cleared while request was in flight")
+        self.event.set()
+
 
 class ReadCache:
     def __init__(self) -> None:
@@ -30,8 +34,6 @@ class ReadCache:
         self._entries: dict[Hashable, _CacheEntry] = {}
         self._next_expiry = 0.0
         self._inflight: dict[Hashable, _InflightEntry] = {}
-        # Owners only publish results if no clear() happened while they ran.
-        self._generation = 0
 
     def get_or_set(
         self,
@@ -55,7 +57,6 @@ class ReadCache:
             if entry is not None and entry.expires_at > now:
                 return entry.value
             inflight = self._inflight.get(key)
-            generation = self._generation
             if inflight is None:
                 inflight = _InflightEntry(event=threading.Event())
                 self._inflight[key] = inflight
@@ -74,13 +75,14 @@ class ReadCache:
             value = factory()
         except BaseException as exc:
             with self._lock:
-                if self._generation == generation:
+                if self._inflight.get(key) is inflight:
                     inflight.error = exc
                     self._inflight.pop(key, None)
                     inflight.event.set()
             raise
         with self._lock:
-            if self._generation == generation:
+            # Invalidation can replace the owner while its read is in progress.
+            if self._inflight.get(key) is inflight:
                 expires_at = time.monotonic() + ttl
                 self._entries[key] = _CacheEntry(expires_at=expires_at, value=value)
                 self._next_expiry = min(self._next_expiry, expires_at)
@@ -89,16 +91,28 @@ class ReadCache:
                 inflight.event.set()
         return value
 
+    def invalidate_workspace(self, client: Any, workspace_id: str) -> None:
+        # Reply ports and passcodes partition reads, but share the same workspace.
+        endpoint = client_cache_namespace(client)[:2]
+        workspace = workspace_id.casefold()
+        with self._lock:
+            for mapping in (self._entries, self._inflight):
+                for key in list(mapping):
+                    if (isinstance(key, tuple) and len(key) >= 2 and isinstance(key[0], tuple)
+                            and key[0][:2] == endpoint and isinstance(key[1], str)
+                            and key[1].casefold() == workspace):
+                        entry = mapping.pop(key)
+                        if isinstance(entry, _InflightEntry):
+                            entry.cancel()
+
     def clear(self) -> None:
         with self._lock:
-            self._generation += 1
             self._entries.clear()
             self._next_expiry = 0.0
             inflight = list(self._inflight.values())
             self._inflight.clear()
             for entry in inflight:
-                entry.error = RuntimeError("Read cache cleared while request was in flight")
-                entry.event.set()
+                entry.cancel()
 
 
 _SHARED_CACHE = ReadCache()
@@ -106,6 +120,12 @@ _SHARED_CACHE = ReadCache()
 
 def shared_read_cache() -> ReadCache:
     return _SHARED_CACHE
+
+
+def invalidate_workspace_reads(reader: Any, workspace_id: str) -> None:
+    cache = getattr(reader, "_read_cache", None)
+    if cache is not None:
+        cache.invalidate_workspace(reader.client, workspace_id)
 
 
 def cache_profile_is_safe(profile: str | None) -> bool:

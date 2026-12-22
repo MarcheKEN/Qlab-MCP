@@ -73,6 +73,34 @@ def test_create_mixed_root_batch(monkeypatch):
     assert [cue_type for _, cue_type in reader.sent] == ["cuelist", "cart"]
 
 
+def test_identical_root_previews_in_one_second_issue_distinct_tokens(monkeypatch):
+    reader = RootWriteReader()
+    monkeypatch.setattr(module.time, "time", lambda: 1000)
+    first = module.create_cue_lists(reader, reader.workspace_id, ["cue_list"], True)
+    second = module.create_cue_lists(reader, reader.workspace_id, ["cue_list"], True)
+
+    assert first["confirm_token"] != second["confirm_token"]
+    assert reader.sent == []
+
+
+def test_create_roots_rechecks_expiry_after_fresh_preflight(monkeypatch):
+    reader = RootWriteReader()
+    now = 1000
+    monkeypatch.setattr(module.time, "time", lambda: now)
+    plan = module.create_cue_lists(reader, reader.workspace_id, ["cue_cart"], True)
+
+    def advance_clock(*args):
+        nonlocal now
+        now += module._TOKEN_TTL_SECONDS
+
+    monkeypatch.setattr(module, "ensure_write_ready", advance_clock)
+    result = module.create_cue_lists(reader, reader.workspace_id, ["cue_cart"], False, plan["confirm_token"])
+
+    assert result["status"] == "preflight_failed"
+    assert "expired" in result["errors"]["confirm_token"]
+    assert reader.sent == []
+
+
 def test_edit_maps_typed_fields_to_signed_motor(monkeypatch):
     reader = RootWriteReader()
     reader.roots = [{"uniqueID": str(UUID(int=1)).upper(), "type": "Cue List"}]
@@ -179,3 +207,23 @@ def test_public_tool_schemas(monkeypatch):
             assert edit["items"]["additionalProperties"] is False
 
     asyncio.run(calls())
+
+
+def test_create_roots_invalidates_only_attempted_writes_including_uncertain_reply(monkeypatch):
+    reader = RootWriteReader()
+    invalidated = []
+    reader._read_cache = SimpleNamespace(invalidate_workspace=lambda client, ws: invalidated.append(ws))
+    monkeypatch.setattr(module, "ensure_write_ready", lambda *args: None)
+
+    def send(address, kind):
+        if kind == "cart":
+            raise TimeoutError("ambiguous create")
+        return reader.request(address, kind)
+
+    reader.client.request = send
+    types = ["cue_list", "cue_cart"]
+    plan = module.create_cue_lists(reader, reader.workspace_id, types, dry_run=True)
+    assert plan["ok"] and not invalidated
+    result = module.create_cue_lists(reader, reader.workspace_id, types, dry_run=False, confirm_token=plan["confirm_token"])
+    assert result["status"] == "partial_failed" and result["uncertain_indices"] == [1]
+    assert invalidated == [reader.workspace_id] * 2

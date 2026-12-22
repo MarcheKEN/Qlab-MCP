@@ -1,6 +1,7 @@
 """Typed family adapters over the existing gated cue executors."""
 from __future__ import annotations
 
+from functools import cache
 from typing import Annotated, Literal, Union, get_args
 import hashlib
 import json
@@ -9,11 +10,11 @@ import os
 import re
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictBool, StrictInt, StrictStr, create_model, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictBool, StrictInt, StrictStr, TypeAdapter, create_model, model_validator
 
 from . import control
-from .control import CueEditCommonProperties, ControlCueEditInput, Number, Nonnegative
-from .registry import UPDATE_PROFILES, normalize_update_request
+from .control import CueEditCommonProperties, Number, Nonnegative
+from .registry import PROFILE_PROPERTIES, UPDATE_PROFILES, normalize_update_request
 from ..osc.addressing import _workspace_address
 from ..settings.summarizers import _collection_items
 from .visual import (ChannelName, Crosspoint, Gang, OutputFlag, Quaternion, Slider,
@@ -268,53 +269,10 @@ class ScriptCueEditProperties(Basics):
     """OSC has no scriptSource setter; only saved Basics/Triggers are exposed."""
 
 
-class AudioCueEditInput(ControlCueEditInput):
-    properties: AudioCueEditProperties
-
-
-class MicCueEditInput(ControlCueEditInput):
-    properties: MicCueEditProperties
-
-
-class LightCueEditInput(ControlCueEditInput):
-    properties: LightCueEditProperties
-
-
-class FadeCueEditInput(ControlCueEditInput):
-    properties: FadeCueEditProperties
-
-
-class NetworkCueEditInput(ControlCueEditInput):
-    properties: NetworkCueEditProperties
-
-
-class MidiCueEditInput(ControlCueEditInput):
-    properties: MidiCueEditProperties
-
-
-class MidiFileCueEditInput(ControlCueEditInput):
-    properties: MidiFileCueEditProperties
-
-
-class TimecodeCueEditInput(ControlCueEditInput):
-    properties: TimecodeCueEditProperties
-
-
-class ScriptCueEditInput(ControlCueEditInput):
-    properties: ScriptCueEditProperties
-
-
-FAMILIES = {"audio": AudioCueEditInput, "mic": MicCueEditInput, "light": LightCueEditInput,
-            "fade": FadeCueEditInput, "network": NetworkCueEditInput, "midi": MidiCueEditInput,
-            "midi_file": MidiFileCueEditInput, "timecode": TimecodeCueEditInput, "script": ScriptCueEditInput}
 COMMON = {field.alias or key for key, field in Basics.model_fields.items()}
 TRIGGERS = {key for key in COMMON if key.startswith("timecodeTrigger/")} | {
     "duckOthers", "duckTime", "duckLevel", "fadeAndStopOthers", "fadeAndStopOthersTime",
     "secondTriggerAction", "secondTriggerOnRelease"} | control.control_applescript.TRIGGER_KEYS
-for family, model in FAMILIES.items():
-    spec = UPDATE_PROFILES[family + "_basic"]
-    control._FAMILIES[family] = (model, model.model_fields["properties"].annotation,
-                               spec.cue_types, spec.name, f"qlab_edit_{family}_cues")
 
 
 class IndexedOperation(BaseModel):
@@ -335,29 +293,44 @@ class FamilyInput(BaseModel):
         return self
 
 
-# Derive indexed argument contracts from the already-public property models.
-for _family, _old_model in list(FAMILIES.items()):
-    _properties = _old_model.model_fields["properties"].annotation
-    _variants = []
-    for _name, _field in _properties.model_fields.items():
-        _key = _field.alias or _name
-        _type = next((t for t in get_args(_field.annotation)
-                      if isinstance(t, type) and issubclass(t, BaseModel)), None)
-        if _type is not None:
-            _variants.append(create_model(
-                _old_model.__name__.replace("Input", "") + _name.title().replace("_", "") + "Operation",
-                __base__=IndexedOperation, property=(Literal[_key], ...), args=(_type, ...)))
-    _operation_type = Annotated[Union[tuple(_variants)], Field(discriminator="property")] if len(_variants) > 1 else _variants[0] if _variants else None
-    _fields = {"properties": (_properties | None, None)}
-    if _operation_type is not None:
-        _fields["operations"] = (list[_operation_type], Field(default_factory=list, max_length=50))
-    else:
-        _fields["operations"] = (list[JsonValue], Field(default_factory=list, max_length=0))
-    _model = create_model(_old_model.__name__, __base__=FamilyInput, **_fields)
-    FAMILIES[_family] = _model
-    globals()[_old_model.__name__] = _model
-    control._FAMILIES[_family] = (_model, _properties, UPDATE_PROFILES[_family + "_basic"].cue_types,
-                                _family + "_basic", f"qlab_edit_{_family}_cues")
+FAMILIES: dict[str, type[FamilyInput]] = {}
+
+
+def _register_family(family: str, properties: type[Basics]) -> type[FamilyInput]:
+    name = properties.__name__.removesuffix("Properties")
+    variants = []
+    for field_name, field in properties.model_fields.items():
+        key = field.alias or field_name
+        argument = next((t for t in get_args(field.annotation)
+                         if isinstance(t, type) and issubclass(t, BaseModel)), None)
+        if argument is not None:
+            variants.append(create_model(
+                name + field_name.title().replace("_", "") + "Operation",
+                __base__=IndexedOperation, property=(Literal[key], ...), args=(argument, ...)))
+    operation = variants[0] if variants else JsonValue
+    if len(variants) > 1:
+        operation = Annotated[Union[tuple(variants)], Field(discriminator="property")]
+    model = create_model(
+        name + "Input", __base__=FamilyInput, properties=(properties | None, None),
+        operations=(list[operation], Field(default_factory=list, max_length=50 if variants else 0)),
+    )
+    spec = UPDATE_PROFILES[family + "_basic"]
+    FAMILIES[family] = model
+    control._FAMILIES[family] = control.EditFamily(
+        model, properties, spec.cue_types, spec.name, f"qlab_edit_{family}_cues", adapter="remaining"
+    )
+    return model
+
+
+AudioCueEditInput = _register_family("audio", AudioCueEditProperties)
+MicCueEditInput = _register_family("mic", MicCueEditProperties)
+LightCueEditInput = _register_family("light", LightCueEditProperties)
+FadeCueEditInput = _register_family("fade", FadeCueEditProperties)
+NetworkCueEditInput = _register_family("network", NetworkCueEditProperties)
+MidiCueEditInput = _register_family("midi", MidiCueEditProperties)
+MidiFileCueEditInput = _register_family("midi_file", MidiFileCueEditProperties)
+TimecodeCueEditInput = _register_family("timecode", TimecodeCueEditProperties)
+ScriptCueEditInput = _register_family("script", ScriptCueEditProperties)
 
 
 _BLOCKED = {"setDefaultLevels": "Template default state cannot be read reliably.",
@@ -383,7 +356,7 @@ _FADE_AUDIO_PENDING = {"patchTargetID", "levelsMode", "level", "sliderLevel", "d
                        "inputChannelName", "gang", "doObjectIDLevel"}
 
 def capabilities(family, triggers=None, result=None):
-    model = control._FAMILIES[family][1]
+    model = control._FAMILIES[family].properties
     max_operations = next((m.max_length for m in FAMILIES[family].model_fields['operations'].metadata
                            if hasattr(m, 'max_length')), 0)
     names = {field.alias or key for key, field in model.model_fields.items()}
@@ -431,7 +404,7 @@ def capabilities(family, triggers=None, result=None):
 
 def normalize_item(item, family):
     props = item.properties.model_dump(by_alias=True, exclude_unset=True) if item.properties is not None else {}
-    specs = {p.name: p for p in UPDATE_PROFILES[family + "_basic"].properties}
+    specs = PROFILE_PROPERTIES[family + "_basic"]
     requests = list(props.items()) + [(o.property, o.args.model_dump()) for o in item.operations]
     if family == "fade" and any(key in _FADE_AUDIO_PENDING or (key == "targetMode" and value == 1)
                                 for key, value in requests):
@@ -468,12 +441,9 @@ def normalize_item(item, family):
 
 
 def edit_remaining_cues(reader, workspace_id, updates, dry_run=None, *, family):
-    model = FAMILIES[family]
-    items = [model.model_validate(item.model_dump(by_alias=True, exclude_unset=True)
-                                  if isinstance(item, BaseModel) else item) for item in updates]
-    for item in items:
-        normalize_item(item, family)  # reject conflicting aliases before any OSC
-    return control.edit_control_cues(reader, workspace_id, items, dry_run, _family=family)
+    if family not in FAMILIES:
+        raise KeyError(family)
+    return control.edit_control_cues(reader, workspace_id, updates, dry_run, _family=family)
 
 
 def _raw(reader, ws, route):
@@ -609,7 +579,7 @@ def preflight(reader, ws, item, family, *, phase_limits=None):
     else:
         before = read(reader, ws, uid, ['uniqueID', 'type', 'parent', 'isRunning', 'isPaused', 'isAuditioning', 'isBroken', 'isWarning'])
         deps = {}
-    if before['type'] not in control._FAMILIES[family][2]:
+    if before['type'] not in control._FAMILIES[family].cue_types:
         raise ValueError(f'Expected {family} cue.')
     if any(before.get(k) is not False for k in ('isRunning', 'isPaused', 'isAuditioning')):
         raise ValueError('Source cue must be inactive.')
@@ -772,17 +742,17 @@ def matches(key, actual, wanted, dependencies, reader, ws, uid, *, selector_effe
 
 # Queries derive selectors from the same contracts, without accepting setter values.
 INSPECTIONS = {}
-for _family, _entry in control._FAMILIES.items():
-    if _family not in FAMILIES:
-        continue
+_INSPECTION_SPECS = {
+    family: {**PROFILE_PROPERTIES["control_basic"], **PROFILE_PROPERTIES[family + "_basic"]}
+    for family in FAMILIES
+}
+for _family in FAMILIES:
     _variants = []
-    for _name, _field in _entry[1].model_fields.items():
+    for _name, _field in control._FAMILIES[_family].properties.model_fields.items():
         _name = _field.alias or _name
         if _name in control.control_applescript.TRIGGER_KEYS:
             continue
-        _spec = next((p for p in UPDATE_PROFILES[_family + "_basic"].properties if p.name == _name), None)
-        if _spec is None:
-            _spec = next(p for p in UPDATE_PROFILES["control_basic"].properties if p.name == _name)
+        _spec = _INSPECTION_SPECS[_family][_name]
         if not _spec.args:  # action reads belong to their explicit aggregate snapshots
             continue
         _argument = next((a for a in get_args(_field.annotation) if isinstance(a, type) and issubclass(a, BaseModel)), None)
@@ -795,18 +765,21 @@ for _family, _entry in control._FAMILIES.items():
     INSPECTIONS[_family] = Annotated[Union[tuple(_variants)], Field(discriminator="property")]
 
 
+@cache
+def _inspection_adapter(family: str) -> TypeAdapter:
+    return TypeAdapter(list[INSPECTIONS[family]])
+
+
 def inspect(reader, result, queries):
     """Read only requested scalar/indexed endpoints, bounded by count and response budget."""
     if not queries or not result.identity:
         return result
-    from pydantic import TypeAdapter
     from ..cues.limits import MAX_SENSITIVE_CUE_RESPONSE_BYTES, serialized_payload_bytes
     from ..cues.lists import _finish
     from ..settings.redaction import _redact_payload
     family = result.identity.type.lower().replace(' ', '_')
-    specs = {p.name: p for p in (*UPDATE_PROFILES['control_basic'].properties, *UPDATE_PROFILES[family + '_basic'].properties)}
-    adapter = TypeAdapter(list[INSPECTIONS[family]])
-    parsed = adapter.validate_python(queries)
+    specs = _INSPECTION_SPECS[family]
+    parsed = _inspection_adapter(family).validate_python(queries)
     if len(parsed) > 50:
         raise ValueError('At most 50 inspections per cue.')
     paths = [(specs[q.property].path or specs[q.property].name).format(**q.args.model_dump()) for q in parsed]

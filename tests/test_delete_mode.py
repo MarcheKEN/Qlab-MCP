@@ -150,7 +150,9 @@ def test_delete_token_binds_parent_order_and_deletion_impact() -> None:
     reader = DeleteReader()
     result = deletes.delete_cues(reader, WORKSPACE_ID, [SECOND_ID], dry_run=True)
     payload, error = deletes._decode_token(result["confirm_token"])
-    item = payload["binding"]["plan"][0]
+    item = result["results"][0]
+    assert "plan" not in payload["binding"]
+    assert len(payload["binding"]["plan_sha256"]) == 64
 
     assert error is None
     assert payload["binding"]["operation_version"] == 1
@@ -192,6 +194,10 @@ def test_delete_cues_polls_delayed_readback_until_convergence(
 
     reader = DeleteReader()
     reader.delayed_deletes[FIRST_ID] = 2
+    invalidated_after_removal = []
+    reader._read_cache = SimpleNamespace(
+        invalidate_workspace=lambda client, ws: invalidated_after_removal.append(FIRST_ID not in reader.nodes)
+    )
     monkeypatch.setattr(deletes, "ensure_write_ready", lambda *_: WORKSPACE_ID)
     monkeypatch.setattr(deletes.time, "sleep", lambda _: None)
     planned = deletes.delete_cues(reader, WORKSPACE_ID, [FIRST_ID], dry_run=True)
@@ -203,6 +209,7 @@ def test_delete_cues_polls_delayed_readback_until_convergence(
     assert result["status"] == "deleted_after_convergence"
     assert result["results"][0]["verification_status"] == "confirmed_after_convergence"
     assert result["results"][0]["readback"]["exists"] is False
+    assert invalidated_after_removal and invalidated_after_removal[-1]
 
 
 def test_delete_cues_waits_for_each_batch_item_before_continuing(
@@ -275,7 +282,7 @@ def test_delete_cues_plans_exact_empty_group_container_delete() -> None:
     assert payload["binding"]["container_id"] == GROUP_ID
     assert payload["binding"]["recursive"] is False
     assert payload["binding"]["requested_cue_ids"] == [GROUP_ID]
-    assert payload["binding"]["plan"][0]["parent_children"] == [FIRST_ID, GROUP_ID, SECOND_ID, THIRD_ID]
+    assert planned["results"][0]["parent_children"] == [FIRST_ID, GROUP_ID, SECOND_ID, THIRD_ID]
     assert reader.requests == []
 
 
@@ -601,6 +608,8 @@ def test_delete_cues_stops_after_first_failure(monkeypatch: pytest.MonkeyPatch) 
 
     reader = DeleteReader()
     reader.fail_on = SECOND_ID
+    invalidations = []
+    reader._read_cache = SimpleNamespace(invalidate_workspace=lambda client, ws: invalidations.append(ws))
     monkeypatch.setattr(deletes, "ensure_write_ready", lambda *_: WORKSPACE_ID)
     planned = deletes.delete_cues(reader, WORKSPACE_ID, [FIRST_ID, SECOND_ID, THIRD_ID], dry_run=True)
 
@@ -620,6 +629,7 @@ def test_delete_cues_stops_after_first_failure(monkeypatch: pytest.MonkeyPatch) 
     ]
     assert THIRD_ID in reader.nodes
     assert FIRST_ID not in reader.nodes
+    assert invalidations == [WORKSPACE_ID, WORKSPACE_ID]
 
 
 def test_delete_cues_accepts_timeout_only_when_fresh_readback_confirms_absence(
@@ -842,3 +852,17 @@ def test_delete_container_rejects_child_added_before_root_setter(monkeypatch):
     assert result["pending_cue_ids"] == [GROUP_ID]
     assert GROUP_ID in reader.nodes
     assert not any("/delete_id/" in addr for addr, _ in reader.requests)
+
+
+def test_delete_confirmation_is_bounded_for_large_sibling_lists():
+    from uuid import UUID
+    from qlab_mcp.write import deletes
+
+    reader = DeleteReader()
+    ids = [str(UUID(int=i + 100)) for i in range(1000)]
+    reader.children[LIST_ID] = ids
+    reader.nodes.update({uid: {"uniqueID": uid, "type": "Memo"} for uid in ids})
+    result = deletes.delete_cues(reader, WORKSPACE_ID, ids[:50], dry_run=True)
+    assert len(result["confirm_token"]) < 10_000
+    assert result["results"][0]["parent_children"] == ids
+    assert not reader.requests

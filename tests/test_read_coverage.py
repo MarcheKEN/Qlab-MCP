@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from qlab_mcp.cues.coverage import extract_readable_cue_osc_inventory, read_allowlist_coverage, read_coverage_report
@@ -12,6 +13,8 @@ DICTIONARY_PATH = PROJECT_ROOT / "docs" / "references" / "qlab_osc_dictionary.md
 def test_read_allowlist_coverage_snapshot_matches_qlab_dictionary() -> None:
     report = read_coverage_report(DICTIONARY_PATH.read_text())
 
+    snapshot = PROJECT_ROOT / "src/qlab_mcp/cues/read_coverage.json"
+    assert json.loads(snapshot.read_text(encoding="utf-8")) == report
     assert report["readable_route_count"] == 509
     assert report["allowlisted_property_count"] == 294
     assert report["gap_count"] == 187

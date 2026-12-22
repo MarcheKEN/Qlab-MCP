@@ -1,0 +1,311 @@
+{
+  "source": "qlab_osc_dictionary",
+  "status": "available",
+  "note": "profile='exhaustive' is the deepest allowlisted read-only cue detail profile. It is not full parity with every readable route in QLab's OSC Dictionary.",
+  "readable_route_count": 509,
+  "allowlisted_property_count": 294,
+  "status_counts": {
+    "covered_by_aggregate": 20,
+    "covered_by_structural_reader": 4,
+    "direct": 298,
+    "indexed_read_gap": 90,
+    "live_omitted": 66,
+    "read_gap": 28,
+    "runtime_read_gap": 3
+  },
+  "section_status_counts": {
+    "common/global cue properties": {
+      "covered_by_structural_reader": 4,
+      "direct": 74,
+      "live_omitted": 2
+    },
+    "Group/List/Cart": {
+      "covered_by_aggregate": 5,
+      "direct": 17,
+      "indexed_read_gap": 2
+    },
+    "Audio": {
+      "covered_by_aggregate": 13,
+      "direct": 39,
+      "indexed_read_gap": 38,
+      "live_omitted": 18,
+      "read_gap": 19,
+      "runtime_read_gap": 3
+    },
+    "Mic": {
+      "direct": 7
+    },
+    "Video": {
+      "covered_by_aggregate": 2,
+      "direct": 40,
+      "indexed_read_gap": 42,
+      "live_omitted": 23,
+      "read_gap": 5
+    },
+    "Camera": {
+      "direct": 6
+    },
+    "Text": {
+      "direct": 24,
+      "live_omitted": 23
+    },
+    "Light": {
+      "direct": 3
+    },
+    "Fade": {
+      "direct": 18,
+      "indexed_read_gap": 4,
+      "read_gap": 3
+    },
+    "Network": {
+      "direct": 18,
+      "indexed_read_gap": 4,
+      "read_gap": 1
+    },
+    "MIDI": {
+      "direct": 29
+    },
+    "MIDI File": {
+      "direct": 5
+    },
+    "Timecode": {
+      "direct": 11
+    },
+    "Reset": {
+      "direct": 3
+    },
+    "Devamp": {
+      "direct": 3
+    },
+    "Script": {
+      "direct": 1
+    }
+  },
+  "gap_count": 187,
+  "gap_examples": {
+    "indexed_read_gap": [
+      {
+        "section": "Group/List/Cart",
+        "property": "playhead/{string}",
+        "route": "/cue/{cue_number}/playhead/{string}",
+        "line": 3532,
+        "covered_by": null,
+        "note": "Route needs channel/object/index arguments and is not modeled as a cue detail family yet."
+      },
+      {
+        "section": "Group/List/Cart",
+        "property": "playheadID/{string}",
+        "route": "/cue/{cue_number}/playheadID/{string}",
+        "line": 3545,
+        "covered_by": null,
+        "note": "Route needs channel/object/index arguments and is not modeled as a cue detail family yet."
+      },
+      {
+        "section": "Audio",
+        "property": "audioOutputPatch/level/{inChannel}/{outChannel}",
+        "route": "/cue/{cue_number}/audioOutputPatch/level/{inChannel}/{outChannel}",
+        "line": 4086,
+        "covered_by": null,
+        "note": "Route needs channel/object/index arguments and is not modeled as a cue detail family yet."
+      },
+      {
+        "section": "Audio",
+        "property": "audioOutputPatch/mute/{output}",
+        "route": "/cue/{cue_number}/audioOutputPatch/mute/{output}",
+        "line": 4094,
+        "covered_by": null,
+        "note": "Route needs channel/object/index arguments and is not modeled as a cue detail family yet."
+      },
+      {
+        "section": "Audio",
+        "property": "audioOutputPatch/solo/{output}",
+        "route": "/cue/{cue_number}/audioOutputPatch/solo/{output}",
+        "line": 4129,
+        "covered_by": null,
+        "note": "Route needs channel/object/index arguments and is not modeled as a cue detail family yet."
+      },
+      {
+        "section": "Audio",
+        "property": "gang/{inChannel}/{outChannel}",
+        "route": "/cue/{cue_number}/gang/{inChannel}/{outChannel}",
+        "line": 4221,
+        "covered_by": null,
+        "note": "Route needs channel/object/index arguments and is not modeled as a cue detail family yet."
+      },
+      {
+        "section": "Audio",
+        "property": "inputChannelName/{number}",
+        "route": "/cue/{cue_number}/inputChannelName/{number}",
+        "line": 4240,
+        "covered_by": null,
+        "note": "Route needs channel/object/index arguments and is not modeled as a cue detail family yet."
+      },
+      {
+        "section": "Audio",
+        "property": "level/{inChannel}/{outChannel}",
+        "route": "/cue/{cue_number}/level/{inChannel}/{outChannel}",
+        "line": 4261,
+        "covered_by": null,
+        "note": "Route needs channel/object/index arguments and is not modeled as a cue detail family yet."
+      }
+    ],
+    "live_omitted": [
+      {
+        "section": "common/global cue properties",
+        "property": "colorName/live",
+        "route": "/cue/{cue_number}/colorName/live",
+        "line": 2909,
+        "covered_by": "colorName",
+        "note": "Live routes expose active values and are not part of saved exhaustive details yet."
+      },
+      {
+        "section": "common/global cue properties",
+        "property": "secondColorName/live",
+        "route": "/cue/{cue_number}/secondColorName/live",
+        "line": 2942,
+        "covered_by": "secondColorName",
+        "note": "Live routes expose active values and are not part of saved exhaustive details yet."
+      },
+      {
+        "section": "Audio",
+        "property": "audioOutputPatch/level/{inChannel}/{outChannel}/live",
+        "route": "/cue/{cue_number}/audioOutputPatch/level/{inChannel}/{outChannel}/live",
+        "line": 4086,
+        "covered_by": null,
+        "note": "Live routes expose active values and are not part of saved exhaustive details yet."
+      },
+      {
+        "section": "Audio",
+        "property": "level/{inChannel}/{outChannel}/live",
+        "route": "/cue/{cue_number}/level/{inChannel}/{outChannel}/live",
+        "line": 4261,
+        "covered_by": null,
+        "note": "Live routes expose active values and are not part of saved exhaustive details yet."
+      },
+      {
+        "section": "Audio",
+        "property": "levels/live",
+        "route": "/cue/{cue_number}/levels/live",
+        "line": 4276,
+        "covered_by": "levels",
+        "note": "Live routes expose active values and are not part of saved exhaustive details yet."
+      },
+      {
+        "section": "Audio",
+        "property": "object/{name}/position/live",
+        "route": "/cue/{cue_number}/object/{name}/position/live",
+        "line": 4398,
+        "covered_by": null,
+        "note": "Live routes expose active values and are not part of saved exhaustive details yet."
+      },
+      {
+        "section": "Audio",
+        "property": "objectID/{id}/position/live",
+        "route": "/cue/{cue_number}/objectID/{id}/position/live",
+        "line": 4398,
+        "covered_by": null,
+        "note": "Live routes expose active values and are not part of saved exhaustive details yet."
+      },
+      {
+        "section": "Audio",
+        "property": "object/{name}/position/x/live",
+        "route": "/cue/{cue_number}/object/{name}/position/x/live",
+        "line": 4412,
+        "covered_by": null,
+        "note": "Live routes expose active values and are not part of saved exhaustive details yet."
+      }
+    ],
+    "read_gap": [
+      {
+        "section": "Audio",
+        "property": "audioOutputPatch/mute",
+        "route": "/cue/{cue_number}/audioOutputPatch/mute",
+        "line": 4094,
+        "covered_by": null,
+        "note": "Readable OSC route is not represented in the current cue detail allowlist."
+      },
+      {
+        "section": "Audio",
+        "property": "audioOutputPatch/mute/clear",
+        "route": "/cue/{cue_number}/audioOutputPatch/mute/clear",
+        "line": 4102,
+        "covered_by": null,
+        "note": "Readable OSC route is not represented in the current cue detail allowlist."
+      },
+      {
+        "section": "Audio",
+        "property": "audioOutputPatch/solo",
+        "route": "/cue/{cue_number}/audioOutputPatch/solo",
+        "line": 4129,
+        "covered_by": null,
+        "note": "Readable OSC route is not represented in the current cue detail allowlist."
+      },
+      {
+        "section": "Audio",
+        "property": "audioOutputPatch/solo/clear",
+        "route": "/cue/{cue_number}/audioOutputPatch/solo/clear",
+        "line": 4139,
+        "covered_by": null,
+        "note": "Readable OSC route is not represented in the current cue detail allowlist."
+      },
+      {
+        "section": "Audio",
+        "property": "audioOutputPatch/soloChannels",
+        "route": "/cue/{cue_number}/audioOutputPatch/soloChannels",
+        "line": 4144,
+        "covered_by": null,
+        "note": "Readable OSC route is not represented in the current cue detail allowlist."
+      },
+      {
+        "section": "Audio",
+        "property": "audioOutputPatch/uniqueID",
+        "route": "/cue/{cue_number}/audioOutputPatch/uniqueID",
+        "line": 4149,
+        "covered_by": null,
+        "note": "Readable OSC route is not represented in the current cue detail allowlist."
+      },
+      {
+        "section": "Audio",
+        "property": "gang",
+        "route": "/cue/{cue_number}/gang",
+        "line": 4221,
+        "covered_by": null,
+        "note": "Readable OSC route is not represented in the current cue detail allowlist."
+      },
+      {
+        "section": "Audio",
+        "property": "level",
+        "route": "/cue/{cue_number}/level",
+        "line": 4261,
+        "covered_by": null,
+        "note": "Readable OSC route is not represented in the current cue detail allowlist."
+      }
+    ],
+    "runtime_read_gap": [
+      {
+        "section": "Audio",
+        "property": "currentFileTime",
+        "route": "/cue/{cue_number}/currentFileTime",
+        "line": 4189,
+        "covered_by": null,
+        "note": "Runtime metric not represented in saved cue details."
+      },
+      {
+        "section": "Audio",
+        "property": "liveAverageLevel/{outputChannel}",
+        "route": "/cue/{cue_number}/liveAverageLevel/{outputChannel}",
+        "line": 4293,
+        "covered_by": null,
+        "note": "Runtime metric not represented in saved cue details."
+      },
+      {
+        "section": "Audio",
+        "property": "liveAverageLevel/{outputChannel}/{low}/{high}",
+        "route": "/cue/{cue_number}/liveAverageLevel/{outputChannel}/{low}/{high}",
+        "line": 4293,
+        "covered_by": null,
+        "note": "Runtime metric not represented in saved cue details."
+      }
+    ]
+  }
+}

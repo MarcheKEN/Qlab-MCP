@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from collections.abc import Mapping
 import hashlib
 import hmac
 import json
@@ -13,7 +14,9 @@ from uuid import UUID
 
 from ..cues.refs import CONTAINER_CUE_TYPES
 from ..errors import OscTimeoutError, QLabReplyError, UnsafeWriteOperationError
+from ..runtime.read_cache import invalidate_workspace_reads
 from .safety import ensure_write_ready, resolve_dry_run
+from .tokens import ConfirmationStore
 
 
 LINEAR_PLACEMENT_FIELDS = ("destination_index", "before_cue_id", "after_cue_id", "position")
@@ -21,6 +24,7 @@ MAX_BATCH_MOVES = 50
 MOVE_TOKEN_TTL_SECONDS = 300
 MOVE_CONVERGENCE_DEADLINES_SECONDS = (0.0, 0.25, 0.5, 1.0, 2.0, 4.0, 6.0, 8.0, 10.0)
 _MOVE_TOKEN_SECRET = secrets.token_bytes(32)
+_MOVE_TOKENS = ConfirmationStore()
 _LINEAR_PARENT_TYPES = {"Cue List", "Group"}
 _CART_PARENT_TYPES = {"Cue Cart", "Cart"}
 
@@ -74,6 +78,9 @@ def simulate_move_batch(
         if len(placement) != 1:
             raise ValueError("Linear placement requires exactly one placement field.")
 
+        # Earlier moves can turn an initially unrelated destination into a descendant.
+        if cue_id in tree and _is_descendant(destination_parent, cue_id, parents):
+            raise ValueError("A Group, Cue List, or Cue Cart cannot move into itself or a descendant.")
         source_children = tree[source_parent]
         source_children.remove(cue_id)
         destination_children = tree[destination_parent]
@@ -252,6 +259,17 @@ def move_cues(
             errors={"readiness": str(exc)}, message="Cue move readiness preflight failed.",
         )
     payload, token_error = _decode_token(confirm_token, family="moveCueLists" if _root_moves else "moveCues")
+    cart = any(item["kind"] == "cart" for item in plan)
+    if token_error or payload is None or not isinstance(confirm_token, str):
+        token_error = token_error or "move confirmation token is required."
+    elif payload.get("binding") != _token_binding(workspace, plan):
+        token_error = "move confirmation token does not match current workspace and planned batch."
+    elif not cart:
+        reservation = _MOVE_TOKENS.reserve(confirm_token, payload["expires_at"])
+        if reservation == "expired":
+            token_error = "move confirmation token has expired."
+        elif reservation == "consumed":
+            token_error = "move confirmation token has already been used."
     if token_error:
         return _result(
             ok=False,
@@ -264,19 +282,7 @@ def move_cues(
             errors={"confirm_token": token_error},
             message="Cue move real execution was rejected before any mutating OSC command.",
         )
-    if payload.get("binding") != _token_binding(workspace, plan):
-        return _result(
-            ok=False,
-            status="preflight_failed",
-            workspace_id=workspace,
-            dry_run=False,
-            requested_count=len(moves),
-            failed_count=len(moves),
-            results=plan,
-            errors={"confirm_token": "move confirmation token does not match current workspace and planned batch."},
-            message="Cue move real execution was rejected before any mutating OSC command.",
-        )
-    if any(item["kind"] == "cart" for item in plan):
+    if cart:
         return _result(
             ok=False,
             status="runtime_blocked",
@@ -303,9 +309,10 @@ def _execute_linear_batch(
     moved_count = 0
     affected_parents = _affected_parents(initial_snapshot["children_by_parent"], moves)
     root_moves = "__root__" in initial_snapshot["children_by_parent"]
+    expected = initial_snapshot["children_by_parent"]
     for index, item in enumerate(plan):
-        expected = simulate_move_batch(initial_snapshot["children_by_parent"], moves[: index + 1])["children_by_parent"]
-        before = simulate_move_batch(initial_snapshot["children_by_parent"], moves[:index])["children_by_parent"]
+        before = expected
+        expected = simulate_move_batch(before, [moves[index]])["children_by_parent"]
         try:
             if _activity_snapshot(reader, workspace_id)["active_count"]:
                 raise UnsafeWriteOperationError("Workspace activity changed before the structural setter was sent.")
@@ -319,37 +326,41 @@ def _execute_linear_batch(
             )
         attempted = before != expected
         try:
-            if not attempted:
+            try:
+                if not attempted:
+                    reply_data = None
+                    reply_status = "skipped_no_op"
+                else:
+                    reply = reader.client.request(
+                        item["address"].replace("{workspace_id}", workspace_id), *item["args"],
+                    )
+                    reply_data = getattr(reply, "data", None)
+                    reply_status = getattr(reply, "status", "ok")
+                    if reply_status != "ok":
+                        raise QLabReplyError(reply_status, reply_data, item["address"])
+            except OscTimeoutError as exc:
                 reply_data = None
-                reply_status = "skipped_no_op"
-            else:
-                reply = reader.client.request(
-                    item["address"].replace("{workspace_id}", workspace_id), *item["args"],
+                reply_status = "timeout_pending_readback"
+                reply_error = str(exc)
+            except Exception as exc:
+                return _execution_failure(
+                    workspace_id, plan, results, moved_count, index, item, str(exc),
+                    attempted=attempted, uncertain=not isinstance(exc, QLabReplyError),
+                    status="partial_failed" if isinstance(exc, QLabReplyError) else "verification_inconclusive",
                 )
-                reply_data = getattr(reply, "data", None)
-                reply_status = getattr(reply, "status", "ok")
-                if reply_status != "ok":
-                    raise QLabReplyError(reply_status, reply_data, item["address"])
-        except OscTimeoutError as exc:
-            reply_data = None
-            reply_status = "timeout_pending_readback"
-            reply_error = str(exc)
-        except Exception as exc:
-            return _execution_failure(
-                workspace_id, plan, results, moved_count, index, item, str(exc),
-                attempted=attempted, uncertain=not isinstance(exc, QLabReplyError),
-                status="partial_failed" if isinstance(exc, QLabReplyError) else "verification_inconclusive",
-            )
 
-        expected_children = expected[item["destination_parent_id"]]
-        expected_index = expected_children.index(item["cue_id"])
-        verification = _poll_move_convergence(
-            reader,
-            workspace_id,
-            item["cue_id"],
-            {"parent_id": item["destination_parent_id"], "index": expected_index},
-            expected_tree={parent: expected[parent] for parent in affected_parents},
-        )
+            expected_children = expected[item["destination_parent_id"]]
+            expected_index = expected_children.index(item["cue_id"])
+            verification = _poll_move_convergence(
+                reader,
+                workspace_id,
+                item["cue_id"],
+                {"parent_id": item["destination_parent_id"], "index": expected_index},
+                expected_tree={parent: expected[parent] for parent in affected_parents},
+            )
+        finally:
+            if attempted:
+                invalidate_workspace_reads(reader, workspace_id)
         if not verification["ok"]:
             return _execution_failure(
                 workspace_id,
@@ -758,16 +769,15 @@ def _build_plan(
     initial_tree = snapshot["children_by_parent"]
     nodes = snapshot["nodes"]
     plan: list[dict[str, Any]] = []
-    for move_index, move in enumerate(moves):
+    step_tree = initial_tree
+    for move in moves:
         source_parent = move["source_parent_id"]
         destination_parent = move["destination_parent_id"]
         source_osc_id = nodes[move["cue_id"]]["uniqueID"]
         destination_osc_id = nodes[destination_parent]["uniqueID"]
         entry = dict(move)
-        entry["original_index"] = initial_tree[source_parent].index(move["cue_id"])
-        if source_parent == "__root__":
-            before = simulate_move_batch(initial_tree, moves[:move_index])["children_by_parent"]
-            entry["original_index"] = before[source_parent].index(move["cue_id"])
+        source_tree = step_tree if source_parent == "__root__" else initial_tree
+        entry["original_index"] = source_tree[source_parent].index(move["cue_id"])
         entry["original_neighbors"] = _neighbors(initial_tree[source_parent], move["cue_id"])
         entry["source_parent_fingerprint"] = _fingerprint(initial_tree[source_parent])
         if move["cue_id"] in initial_tree:
@@ -779,7 +789,7 @@ def _build_plan(
         entry["destination_health"] = _health_snapshot(nodes[destination_parent])
         entry["activity_snapshot"] = activity or {"active_count": 0, "active_cue_ids": []}
         if move["kind"] == "linear":
-            step_tree = simulate_move_batch(initial_tree, moves[: move_index + 1])["children_by_parent"]
+            step_tree = simulate_move_batch(step_tree, [move])["children_by_parent"]
             entry["destination_index"] = step_tree[destination_parent].index(move["cue_id"])
             entry["destination_fingerprint"] = _fingerprint(step_tree[destination_parent])
             entry["final_neighbors"] = _neighbors(step_tree[destination_parent], move["cue_id"])
@@ -821,7 +831,7 @@ def _qlab_bool(value: Any) -> bool:
     return value is True or value == 1 or (isinstance(value, str) and value.casefold() in {"true", "yes", "1"})
 
 
-def _is_descendant(candidate: str, ancestor: str, parents: dict[str, str | None]) -> bool:
+def _is_descendant(candidate: str, ancestor: str, parents: Mapping[str, str | None]) -> bool:
     current: str | None = candidate
     while current is not None:
         if current == ancestor:
@@ -900,7 +910,7 @@ def _decode_token(token: str | None, *, family: str = "moveCues") -> tuple[dict[
         return None, "move confirmation token payload is invalid."
     if payload.get("family", "moveCues") != family:
         return None, "move confirmation token family is invalid."
-    if payload["expires_at"] < int(time.time()):
+    if payload["expires_at"] <= int(time.time()):
         return None, "move confirmation token has expired."
     return payload, None
 

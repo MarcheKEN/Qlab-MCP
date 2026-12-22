@@ -17,12 +17,23 @@ class Reader:
 
 @pytest.mark.parametrize("family", remaining.FAMILIES)
 def test_adapter_uses_exact_family_and_preserves_confirmations(monkeypatch, family):
-    calls = []
-    monkeypatch.setattr(remaining.control, "edit_control_cues", lambda reader, ws, items, dry_run, _family: calls.append((ws, items, dry_run, _family)))
-    remaining.edit_remaining_cues(Reader(), WS, [{"cue_id": CUE, "properties": {"name": "new"}, "confirm_gates": ["fresh-token"]}], True, family=family)
-    ws, items, dry_run, selected = calls[0]
-    assert (ws, dry_run, selected) == (WS, True, family)
-    assert items[0].properties.name == "new" and items[0].confirm_gates == ["fresh-token"]
+    reader = Reader()
+    monkeypatch.setattr(reader, "_resolve_workspace_id_strict", lambda ws: ws, raising=False)
+    monkeypatch.setattr(remaining.control, "check_write_readiness", lambda *_: {"ok": True})
+    monkeypatch.setattr(remaining.control, "_activity_snapshot", lambda *_: {"active_count": 0})
+
+    def capture(_reader, ws, item, selected, **kwargs):
+        reader.calls.append((ws, item, selected))
+        raise ValueError("stop after validation")
+
+    monkeypatch.setattr(remaining.control, "_preflight", capture)
+    result = remaining.edit_remaining_cues(reader, WS, [
+        {"cue_id": CUE, "properties": {"name": "new"}, "confirm_gates": ["fresh-token"]}
+    ], True, family=family)
+    [(ws, item, selected)] = reader.calls
+    assert (ws, result["dry_run"], selected) == (WS, True, family)
+    assert type(item) is remaining.FAMILIES[family]
+    assert item.properties.name == "new" and item.confirm_gates == ["fresh-token"]
 
 
 @pytest.mark.parametrize("family", remaining.FAMILIES)
@@ -175,3 +186,30 @@ def test_public_fastmcp_calls_delegate_to_real_executor(monkeypatch, family):
             setters = [(address, params) for address, params, _ in osc.requests if address.endswith('/name') and params]
             assert len(setters) == 1
     asyncio.run(run())
+
+
+def test_final_editor_models_registered_before_any_request():
+    from qlab_mcp.write import cue_lists, group, visual
+
+    models = {
+        **remaining.FAMILIES,
+        "cue_list": cue_lists.CueListSignedInput,
+        "group": group.GroupCueEditInput,
+        "video": visual.VideoCueEditInput,
+        "camera": visual.CameraCueEditInput,
+        "text": visual.TextCueEditInput,
+    }
+    for family, model in models.items():
+        spec = remaining.control._FAMILIES[family]
+        assert spec.input_model is model
+        expected = "qlab_edit_cue_lists" if family == "cue_list" else f"qlab_edit_{family}_cues"
+        assert spec.tool == expected
+        assert spec.properties.__name__.endswith("Properties")
+    assert set(remaining.FAMILIES) == set(remaining.INSPECTIONS)
+
+
+def test_update_property_index_matches_final_profile_precedence():
+    from qlab_mcp.write import registry
+
+    for name, profile in registry.UPDATE_PROFILES.items():
+        assert registry.PROFILE_PROPERTIES[name] == {prop.name: prop for prop in profile.properties}

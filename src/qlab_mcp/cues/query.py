@@ -18,37 +18,6 @@ from .profiles import (
 from .refs import _bounded_cue_refs_from_shallow
 
 
-QUERY_FILTERS = {
-    "type",
-    "flagged",
-    "armed",
-    "disarmed",
-    "isBroken",
-    "isWarning",
-    "isRunning",
-    "isPaused",
-    "isLoaded",
-    "isOverridden",
-    "isAuditioning",
-    "colorName",
-    "name_contains",
-    "number_prefix",
-    "cue_list_id",
-    "parent_id",
-    "hasFileTargets",
-    "hasCueTargets",
-    "skipIfDisarmed",
-    "autoLoad",
-    "continueMode",
-    "hasPreWait",
-    "hasPostWait",
-    "hasDuration",
-    "name_empty",
-    "displayName_empty",
-    "number_empty",
-    "ambiguous_label",
-    "flagged_or_broken",
-}
 LIVE_STATE_QUERY_FILTERS = {
     "isRunning",
     "isPaused",
@@ -87,6 +56,7 @@ QUERY_FILTER_PROPERTIES = {
     "ambiguous_label": ("name", "displayName", "listName", "number", "type"),
     "flagged_or_broken": ("flagged", "isBroken"),
 }
+QUERY_FILTERS = set(QUERY_FILTER_PROPERTIES)
 QUERY_BASE_PROPERTIES = (
     "uniqueID",
     "number",
@@ -405,6 +375,9 @@ class CueQueryMixin:
             keys = _dedupe_preserve_order(keys)
         key_chunks = [validate_value_keys(chunk) for chunk in _chunk_keys(keys)]
 
+        structural = [f for f in filters if f["filter"] in {"parent_id", "cue_list_id"}]
+        # Structural filters use the traversal first. Ordinary cues may omit listName.
+        required = set(filter_keys) - {"parent", "listName"}
         scanned_count = 0
         matched_count = 0
         cues: list[dict[str, Any]] = []
@@ -506,6 +479,9 @@ class CueQueryMixin:
             if not cue_id:
                 continue
             scanned_count += 1
+            if structural and any(cue_ref.get(f["filter"]) and not _cue_matches_filter({}, cue_ref, f)
+                                  for f in structural):
+                continue
             try:
                 values: dict[str, Any] = {}
                 for key_chunk in key_chunks:
@@ -518,7 +494,11 @@ class CueQueryMixin:
                     )["values"]
                     if not isinstance(chunk_values, dict):
                         raise ValueError("QLab valuesForKeys response must be an object")
+                    if "uniqueID" in chunk_values and not _string_equals(chunk_values["uniqueID"], cue_id):
+                        raise ValueError("QLab valuesForKeys returned a different cue identity")
                     values.update(chunk_values)
+                if not values.get("uniqueID") or not required.issubset(values):
+                    raise ValueError("QLab omitted cue identity or required filter properties")
             except Exception as exc:
                 error_key = str(cue_id)
                 if error_key in bounded["errors"]:

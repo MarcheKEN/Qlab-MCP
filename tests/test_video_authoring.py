@@ -379,3 +379,21 @@ def test_video_schema_only_advertises_null_for_removable_assignments():
                 assert nullable
             else:
                 assert not nullable,(model.__name__,name)
+
+
+@pytest.mark.parametrize("options,expected", [
+    ({}, False), ({"keep_rendering": False}, False), ({"keep_rendering": True}, True),
+])
+def test_stage_between_cues_matches_saved_plan(options, expected):
+    from qlab_mcp.video_archive import plan_video
+
+    plan = plan_video(video_workspace(), [
+        dict(kind="create_stage", client_ref="s", name="Front", **options),
+        dict(kind="create_region", stage_id="@s", client_ref="r", route_id=ROUTE,
+             bounds=dict(x=0, y=0, width=1920, height=1080)),
+    ], domain="stages")
+    assert plan["summary"]["stages"][-1]["keep_rendering"] is expected
+    saved = Archive(plan["output_bytes"])
+    stages = [obj for obj in saved.objects if isinstance(obj, dict) and "keepRendering" in obj
+              and saved.ref(obj["name"]) == "Front"]
+    assert len(stages) == 1 and stages[0]["keepRendering"] is expected

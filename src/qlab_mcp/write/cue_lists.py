@@ -5,27 +5,26 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
-import threading
 import time
 from typing import Any, Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, model_validator
 from ..models import CanonicalWorkspaceUUID
-from .control import Nonnegative, _FAMILIES, edit_control_cues
+from .control import EditFamily, Nonnegative, _FAMILIES, edit_control_cues
 from uuid import UUID
 
 from ..errors import QLabReplyError, UnsafeWriteOperationError
 from ..osc.addressing import _workspace_address
+from ..runtime.read_cache import invalidate_workspace_reads
 from .moves import _activity_snapshot, _read_snapshot
 from .safety import ensure_write_ready, resolve_dry_run
-from .tokens import decode_confirm_token, encode_confirm_token
+from .tokens import ConfirmationStore, decode_confirm_token, encode_confirm_token
 
 
 MAX_CUE_LIST_WRITES = 50
 _TOKEN_TTL_SECONDS = 300
 _TOKEN_SECRET = secrets.token_bytes(32)
-_CONSUMED_TOKENS: dict[str, int] = {}
-_TOKEN_LOCK = threading.Lock()
+_ROOT_TOKENS = ConfirmationStore()
 _ROOT_TYPES = {
     "cue_list": ("cuelist", "Cue List"),
     "cue_cart": ("cart", "Cue Cart"),
@@ -97,6 +96,7 @@ def create_cue_lists(
     if effective_dry_run:
         token = encode_confirm_token("createCueLists", 1, {
             "expires_at": int(time.time()) + _TOKEN_TTL_SECONDS,
+            "nonce": secrets.token_urlsafe(12),
             "binding": binding,
         }, _TOKEN_SECRET)
         results = [
@@ -110,7 +110,7 @@ def create_cue_lists(
     if error or payload is None:
         return _create_result(workspace, container_types, False, status="preflight_failed",
                               planned_operations=plan, errors={"confirm_token": error or "Invalid token."})
-    if _token_is_consumed(confirm_token):
+    if _ROOT_TOKENS.consumed(confirm_token):
         return _create_result(workspace, container_types, False, status="preflight_failed",
                               planned_operations=plan,
                               errors={"confirm_token": "The createCueLists confirmation token has already been consumed."})
@@ -150,43 +150,46 @@ def create_cue_lists(
 
         operation = dict(plan[index], status="sent")
         try:
-            executed.append(operation)
-            reply = reader.client.request(operation["address"], wire_type)
-            if getattr(reply, "status", None) != "ok":
-                raise QLabReplyError(getattr(reply, "status", "error"), getattr(reply, "data", None), operation["address"])
-            cue_id = _created_uuid(getattr(reply, "data", None))
-        except Exception as exc:
-            uncertain = not isinstance(exc, QLabReplyError)
-            failed_results = [*results, {
-                "index": index, "container_type": kind,
-                "status": "verification_failed" if uncertain else "failed",
-                "verified": False, "errors": {"create": str(exc)},
-            }]
-            return _create_result(workspace, container_types, False, status="partial_failed" if results else "verification_failed",
-                                  results=failed_results, planned_operations=plan, executed_operations=executed,
-                                  errors={f"items[{index}]": str(exc)}, attempted_count=index + 1,
-                                  uncertain_indices=[index] if uncertain else [])
-        try:
-            after = _read_snapshot(reader, workspace, root_moves=True)
-            before_roots = expected["children_by_parent"]["__root__"]
-            after_roots = after["children_by_parent"]["__root__"]
-            if after_roots != [*before_roots, cue_id]:
-                raise UnsafeWriteOperationError("Fresh root order did not confirm the created container.")
-            node = after["nodes"].get(cue_id)
-            if node is None or node.get("type") not in ({"Cue Cart", "Cart"} if expected_type == "Cue Cart" else {"Cue List"}):
-                raise UnsafeWriteOperationError("Fresh readback did not confirm the created container type.")
-            if after["children_by_parent"].get(cue_id) != []:
-                raise UnsafeWriteOperationError("Created container was not empty on fresh readback.")
-        except Exception as exc:
-            failed_results = [*results, {
-                "index": index, "container_type": kind, "created_cue_list_id": cue_id,
-                "status": "verification_failed", "verified": False,
-                "errors": {"verification": str(exc)},
-            }]
-            return _create_result(workspace, container_types, False, status="verification_failed" if not results else "partial_failed",
-                                  results=failed_results, planned_operations=plan, executed_operations=executed,
-                                  errors={f"items[{index}]": str(exc)}, attempted_count=index + 1,
-                                  uncertain_indices=[index])
+            try:
+                executed.append(operation)
+                reply = reader.client.request(operation["address"], wire_type)
+                if getattr(reply, "status", None) != "ok":
+                    raise QLabReplyError(getattr(reply, "status", "error"), getattr(reply, "data", None), operation["address"])
+                cue_id = _created_uuid(getattr(reply, "data", None))
+            except Exception as exc:
+                uncertain = not isinstance(exc, QLabReplyError)
+                failed_results = [*results, {
+                    "index": index, "container_type": kind,
+                    "status": "verification_failed" if uncertain else "failed",
+                    "verified": False, "errors": {"create": str(exc)},
+                }]
+                return _create_result(workspace, container_types, False, status="partial_failed" if results else "verification_failed",
+                                      results=failed_results, planned_operations=plan, executed_operations=executed,
+                                      errors={f"items[{index}]": str(exc)}, attempted_count=index + 1,
+                                      uncertain_indices=[index] if uncertain else [])
+            try:
+                after = _read_snapshot(reader, workspace, root_moves=True)
+                before_roots = expected["children_by_parent"]["__root__"]
+                after_roots = after["children_by_parent"]["__root__"]
+                if after_roots != [*before_roots, cue_id]:
+                    raise UnsafeWriteOperationError("Fresh root order did not confirm the created container.")
+                node = after["nodes"].get(cue_id)
+                if node is None or node.get("type") not in ({"Cue Cart", "Cart"} if expected_type == "Cue Cart" else {"Cue List"}):
+                    raise UnsafeWriteOperationError("Fresh readback did not confirm the created container type.")
+                if after["children_by_parent"].get(cue_id) != []:
+                    raise UnsafeWriteOperationError("Created container was not empty on fresh readback.")
+            except Exception as exc:
+                failed_results = [*results, {
+                    "index": index, "container_type": kind, "created_cue_list_id": cue_id,
+                    "status": "verification_failed", "verified": False,
+                    "errors": {"verification": str(exc)},
+                }]
+                return _create_result(workspace, container_types, False, status="verification_failed" if not results else "partial_failed",
+                                      results=failed_results, planned_operations=plan, executed_operations=executed,
+                                      errors={f"items[{index}]": str(exc)}, attempted_count=index + 1,
+                                      uncertain_indices=[index])
+        finally:
+            invalidate_workspace_reads(reader, workspace)
         results.append({"index": index, "container_type": kind, "created_cue_list_id": cue_id,
                         "qlab_type": node["type"], "status": "created", "verified": True})
         expected = after
@@ -235,8 +238,6 @@ def edit_cue_lists(
             "properties": properties,
             "confirm_gates": update.get("confirm_gates", []),
         })
-    _FAMILIES["cue_list"] = (CueListSignedInput, CueListSignedProperties,
-        ("Cue List", "Cue Cart", "Cart"), "group_basic", "qlab_edit_cue_lists")
     return edit_control_cues(reader, workspace, mapped, dry_run, _family="cue_list")
 
 
@@ -271,6 +272,11 @@ class CueListSignedInput(BaseModel):
     cue_id: CanonicalWorkspaceUUID
     properties: CueListSignedProperties
     confirm_gates: list[StrictStr] = Field(default_factory=list)
+
+
+_FAMILIES["cue_list"] = EditFamily(
+    CueListSignedInput, CueListSignedProperties, ("Cue List", "Cue Cart", "Cart"), "group_basic", "qlab_edit_cue_lists"
+)
 
 
 def preflight(reader, ws, item):
@@ -340,32 +346,20 @@ def _decode_token(token: str | None) -> tuple[dict[str, Any] | None, str | None]
     payload, error = decode_confirm_token(token, "createCueLists", 1, _TOKEN_SECRET)
     if error or payload is None:
         return None, "The createCueLists confirmation token is invalid or incompatible."
-    if not isinstance(payload.get("expires_at"), int) or payload["expires_at"] < int(time.time()):
+    if not isinstance(payload.get("expires_at"), int) or payload["expires_at"] <= int(time.time()):
         return None, "The createCueLists confirmation token has expired."
     return payload, None
 
 
 def _consume_token(token: str | None, payload: dict[str, Any]) -> str | None:
-    digest = hashlib.sha256(str(token).encode()).hexdigest()
-    now = int(time.time())
-    with _TOKEN_LOCK:
-        for key, expiry in list(_CONSUMED_TOKENS.items()):
-            if expiry < now:
-                del _CONSUMED_TOKENS[key]
-        if digest in _CONSUMED_TOKENS:
-            return "The createCueLists confirmation token has already been consumed."
-        _CONSUMED_TOKENS[digest] = int(payload["expires_at"])
+    if not isinstance(token, str):
+        return "A createCueLists confirmation token is required."
+    error = _ROOT_TOKENS.reserve(token, payload.get("expires_at", 0))
+    if error == "expired":
+        return "The createCueLists confirmation token has expired."
+    if error == "consumed":
+        return "The createCueLists confirmation token has already been consumed."
     return None
-
-
-def _token_is_consumed(token: str | None) -> bool:
-    digest = hashlib.sha256(str(token).encode()).hexdigest()
-    now = int(time.time())
-    with _TOKEN_LOCK:
-        for key, expiry in list(_CONSUMED_TOKENS.items()):
-            if expiry < now:
-                del _CONSUMED_TOKENS[key]
-        return digest in _CONSUMED_TOKENS
 
 
 def _create_result(

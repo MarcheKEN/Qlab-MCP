@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from typing import Any
+from typing import Any, Literal
 
 from ..errors import OscTimeoutError, QLabReplyError, UnsafeWriteOperationError
 from ..osc.addressing import _clean_workspace_id
@@ -15,6 +15,7 @@ EDIT_PERMISSION_NOTE = (
     "QLab edit permission must be confirmed by /connect before real write commands can run."
 )
 _READINESS_LOCK = threading.RLock()
+_WorkspaceMatch = Literal["id_or_name", "id_only"]
 
 READINESS_ACTIONS = {
     "write_disabled": "Set QLAB_ENABLE_WRITE=true only for a deliberate write session.",
@@ -29,7 +30,9 @@ READINESS_ACTIONS = {
 }
 
 
-def check_write_readiness(reader: Any, workspace_id: str) -> dict[str, Any]:
+def check_write_readiness(
+    reader: Any, workspace_id: str, match: _WorkspaceMatch = "id_or_name"
+) -> dict[str, Any]:
     workspace = _clean_workspace_id(workspace_id)
     config = reader.client.config
     write_enabled = bool(getattr(config, "enable_write", False))
@@ -81,6 +84,8 @@ def check_write_readiness(reader: Any, workspace_id: str) -> dict[str, Any]:
     with _READINESS_LOCK:
         try:
             workspace_info = _resolve_workspace_for_write(reader, workspace)
+            if match != "id_or_name" and str(workspace_info.get("uniqueID") or "").casefold() != workspace.casefold():
+                raise ValueError("Workspace identity mismatch.")
         except QLabReplyError as exc:
             checks["workspace_resolution"] = {"ok": False, "status": exc.status}
             blockers.append("workspace_unavailable")
@@ -219,6 +224,7 @@ def check_write_readiness(reader: Any, workspace_id: str) -> dict[str, Any]:
 def ensure_write_ready(
     reader: Any,
     workspace_id: str,
+    match: _WorkspaceMatch = "id_or_name",
     *,
     request_timeout: float | None = None,
 ) -> str:
@@ -232,7 +238,7 @@ def ensure_write_ready(
     if request_timeout is not None:
         reader.set_read_deadline(request_timeout)
     try:
-        readiness = check_write_readiness(reader, workspace)
+        readiness = check_write_readiness(reader, workspace, match)
     finally:
         if request_timeout is not None:
             reader._read_deadline = previous_deadline

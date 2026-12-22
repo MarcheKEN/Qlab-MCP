@@ -279,7 +279,11 @@ Load and Target cue properties. Local imported OSC copy:
    relevant General, Audio, Video, Light, Network, or MIDI settings tool for
    the infrastructure context needed by the task.
 3. Use the family inventory inside an exact Cue List for a known cue type;
-   use `qlab_query_cues` for cross-type discovery.
+   use `qlab_query_cues` for cross-type discovery. For a known subtree, use
+   `cue_list_id` for a list or `parent_id` for immediate children. The scan
+   counts traversed cues even when it skips their metadata. Check
+   `query_completeness` and `result_limited` separately. A short response can
+   hide matches, and a partial scan cannot establish absence.
 4. Prefer the matching family detail tool with the returned UUID. Keep
    `qlab_get_cue_details` for generic health, target, or editable diagnostics.
    Do not turn `selected`, `playhead`, or `active` into a write target.
@@ -959,8 +963,9 @@ uses the order simulated by earlier items. No destination parent is accepted.
 ```
 
 Review the complete plan, then repeat the same request with `dry_run=false`
-and the exact `confirm:moveCueLists:v1` token. It expires after five minutes
-and binds the reviewed root order, moved contents, workspace and placements.
+and the single-use `confirm:moveCueLists:v1` token. It expires after five
+minutes and binds the root order, moved contents, workspace and placements.
+After admission, even a batch with no changes needs a new preview to repeat.
 Pass the returned token value directly; copying or shortening it by hand
 invalidates its signature before any OSC command is sent.
 Real execution requires write readiness, Edit Mode and an idle workspace.
@@ -988,8 +993,9 @@ uncached `valuesForKeys` before issuing or accepting its confirmation token.
 `qlab_move_cues` accepts 1–50 UUID-only source cues. For List/Group placement,
 provide exactly one of `destination_index`, `before_cue_id`, `after_cue_id`, or
 `position`; Cart coordinates require both `cart_row` and `cart_column` and no
-linear placement field. Use the exact `confirm:moveCues:v1` token from the
-reviewed dry-run.
+linear placement field. Use the single-use `confirm:moveCues:v1` token from
+the reviewed dry run within five minutes. After admission, even a no-op
+consumes the token. On failure, inspect the current order before a new preview.
 
 Each source `cue_id` must be unique within the batch. An anchor
 (`before_cue_id`/`after_cue_id`) or `destination_parent_id` cannot point to a cue
@@ -1068,8 +1074,9 @@ omit `cue_ids` and set `container_id`, `recursive=true`, and
 failure stops the batch before remaining deletes. This mode allows at most 500
 total deletion operations, including the Group. Root-preserving mode retains
 its 500-descendant limit. Cue List and Cue Cart root deletion remains blocked.
-Use the exact `confirm:deleteCues:v1` token from
-the dry-run.
+Use the exact `confirm:deleteCues:v1` token from the dry run in the same
+server process. Review the full ordered plan before confirming. Its digest is
+bound to the token and rechecked against a fresh plan.
 
 Deletion is sequential and non-atomic, with no automatic rollback. Fresh
 existence readback must verify disappearance of every requested UUID and the
@@ -1149,14 +1156,14 @@ not prove a usable output; inspect `isBroken` and patch references separately.
 ## Edit Group cues
 
 Use `qlab_edit_group_cues(workspace_id, updates, dry_run)` for 1–50 distinct
-Group, Cue List, Cue Cart or Cart UUIDs. Read `qlab_get_group_cue_details` first;
-its `edit_capabilities` reports Playlist properties only for mode 6.
+Group cue UUIDs. Use `qlab_edit_cue_lists` for Cue Lists. Carts are excluded.
+Read `qlab_get_group_cue_details` first. Its `edit_capabilities` reports Playlist properties only for mode 6.
 
 Typed Basics may be batched. A Group mode or Playlist change must be the sole
 property for one cue in that call. Preview first, then copy its exact
 `confirm_token` into `confirm_gates` and repeat the request within five minutes.
-The existing Group confirmation binds the ordered child snapshot and is
-single-use. Writes are sequential, non-atomic, freshly read back, and never
+OSC confirmations are single-use. Mode and OSC Playlist edits also bind
+the ordered child snapshot. Writes are sequential, non-atomic, freshly read back, and never
 rolled back automatically. No cue is executed. Playhead/current-cue navigation,
 deprecated Playlist aliases and Cart cell movement remain outside this tool.
 
@@ -1198,7 +1205,12 @@ Reset also accepts a workspace Audio Output Patch UUID as `patchTargetID` and
 `targetMode` 0 (Cue) / 1 (Patch). Target assignment inserts the required mode
 setter **before** the target setter; contradictory modes and patch clearing fail.
 Audio Maps are excluded. New nonempty cue numbers must be free in a fresh
-complete workspace inventory; renumbering cycles are not supported.
+complete workspace inventory. The editor checks one uncached inventory per
+phase for all requested numbers. Missing types, missing number fields,
+unresolved sources and collisions block the batch. An empty number string
+is valid. Keep renumbering separate from edits that depend on the old number.
+Renumbering cycles are unsupported. Concurrent external edits can still
+interrupt sequential execution.
 
 OSC Triggers include Duck/Boost, Fade & Stop (0–3), Second Trigger (0–5), and
 `timecodeTrigger/text` or individual hours/minutes/seconds/frames/bits. Timecode
@@ -2015,11 +2027,16 @@ Example (substitute the exact workspace UUID):
   "workspace_id": "WORKSPACE-UUID",
   "dry_run": true,
   "operations": [
-    {"kind": "create_stage", "client_ref": "screen", "name": "Front", "width": 1920, "height": 1080},
+    {"kind": "create_stage", "client_ref": "screen", "name": "Front", "width": 1920, "height": 1080, "keep_rendering": true},
     {"kind": "create_region", "stage_id": "@screen", "client_ref": "front-region", "route_id": "EXISTING-ROUTE-UUID", "bounds": {"x": 0, "y": 0, "width": 1920, "height": 1080}}
   ]
 }
 ```
+
+This Stage requests black between cues after the first image.
+Omitting `keep_rendering` on creation stores false. Check the saved value and
+the Stage, region, route and device identities separately. Saved video
+inspection targets QLab 5.5.10/build 5510. Do not infer 5.6 archive support.
 
 `@client_ref` resolves only objects created earlier in the same batch; execution
 returns permanent identifiers. Each batch belongs to one area. Read fresh

@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
-import threading
 import time
 from typing import Any
 
@@ -19,8 +18,9 @@ from .moves import (
     _read_snapshot,
     _uuid_key,
 )
+from ..runtime.read_cache import invalidate_workspace_reads
 from .safety import ensure_write_ready, resolve_dry_run
-from .tokens import decode_confirm_token, encode_confirm_token
+from .tokens import ConfirmationStore, decode_confirm_token, encode_confirm_token
 
 
 MAX_BATCH_DELETES = 50
@@ -29,8 +29,7 @@ DELETE_TOKEN_TTL_SECONDS = 300
 DELETE_OPERATION_VERSION = 1
 DELETE_CONVERGENCE_DEADLINES_SECONDS = (0.0, 0.25, 0.5, 1.0, 2.0, 4.0, 6.0, 8.0, 10.0)
 _DELETE_TOKEN_SECRET = secrets.token_bytes(32)
-_CONSUMED_DELETE_TOKENS: dict[str, int] = {}
-_CONSUMED_DELETE_TOKENS_LOCK = threading.Lock()
+_DELETE_TOKENS = ConfirmationStore()
 
 
 def delete_cues(
@@ -370,59 +369,62 @@ def _execute_delete_batch(
         reply_data: Any = None
         timeout_error: str | None = None
         try:
-            reply = reader.client.request(address, workspace_id=workspace_id)
-            reply_status = getattr(reply, "status", "ok")
-            reply_data = getattr(reply, "data", None)
-        except OscTimeoutError as exc:
-            reply_status = "timeout_pending_readback"
-            timeout_error = str(exc)
-        except Exception as exc:
             try:
-                after = _read_snapshot(reader, workspace_id)
-                exists = item["cue_id"] in after["nodes"]
-            except Exception as readback_exc:
+                reply = reader.client.request(address, workspace_id=workspace_id)
+                reply_status = getattr(reply, "status", "ok")
+                reply_data = getattr(reply, "data", None)
+            except OscTimeoutError as exc:
+                reply_status = "timeout_pending_readback"
+                timeout_error = str(exc)
+            except Exception as exc:
+                try:
+                    after = _read_snapshot(reader, workspace_id)
+                    exists = item["cue_id"] in after["nodes"]
+                except Exception as readback_exc:
+                    return _failure(
+                        workspace_id, plan, results, deleted_count, index,
+                        f"Delete failed and existence readback failed: {readback_exc}",
+                        requested_count=requested_count,
+                        status="indeterminate", attempted=True, uncertain=True,
+                        container_id=container_id,
+                        recursive=recursive,
+                        delete_container=delete_container,
+                        preserved_container_id=preserved_container_id,
+                    )
                 return _failure(
                     workspace_id, plan, results, deleted_count, index,
-                    f"Delete failed and existence readback failed: {readback_exc}",
+                    str(exc), readback={"exists": exists}, reply_status="error", reply_data=reply_data,
                     requested_count=requested_count,
-                    status="indeterminate", attempted=True, uncertain=True,
+                    status=("failed" if deleted_count == 0 else "partial_failed") if isinstance(exc, QLabReplyError) and exists else "indeterminate",
+                    attempted=True, uncertain=not isinstance(exc, QLabReplyError) or not exists,
                     container_id=container_id,
                     recursive=recursive,
                     delete_container=delete_container,
                     preserved_container_id=preserved_container_id,
                 )
-            return _failure(
-                workspace_id, plan, results, deleted_count, index,
-                str(exc), readback={"exists": exists}, reply_status="error", reply_data=reply_data,
-                requested_count=requested_count,
-                status=("failed" if deleted_count == 0 else "partial_failed") if isinstance(exc, QLabReplyError) and exists else "indeterminate",
-                attempted=True, uncertain=not isinstance(exc, QLabReplyError) or not exists,
-                container_id=container_id,
-                recursive=recursive,
-                delete_container=delete_container,
-                preserved_container_id=preserved_container_id,
-            )
 
-        if reply_status != "ok" and reply_status != "timeout_pending_readback":
-            return _failure(
-                workspace_id, plan, results, deleted_count, index,
-                f"QLab delete reply status was {reply_status!r}.",
-                requested_count=requested_count,
-                status="failed" if deleted_count == 0 else "partial_failed",
-                reply_status=reply_status, reply_data=reply_data, attempted=True,
-                container_id=container_id,
-                recursive=recursive,
-                delete_container=delete_container,
-                preserved_container_id=preserved_container_id,
+            if reply_status != "ok" and reply_status != "timeout_pending_readback":
+                return _failure(
+                    workspace_id, plan, results, deleted_count, index,
+                    f"QLab delete reply status was {reply_status!r}.",
+                    requested_count=requested_count,
+                    status="failed" if deleted_count == 0 else "partial_failed",
+                    reply_status=reply_status, reply_data=reply_data, attempted=True,
+                    container_id=container_id,
+                    recursive=recursive,
+                    delete_container=delete_container,
+                    preserved_container_id=preserved_container_id,
+                )
+            verification = _poll_delete_convergence(
+                reader,
+                workspace_id,
+                item,
+                completed_ids={completed["cue_id"] for completed in results},
+                unaffected_neighbors=unaffected_neighbors,
+                preserved_container_id=(container_id if delete_container and item["cue_id"] != container_id else preserved_container_id),
             )
-        verification = _poll_delete_convergence(
-            reader,
-            workspace_id,
-            item,
-            completed_ids={completed["cue_id"] for completed in results},
-            unaffected_neighbors=unaffected_neighbors,
-            preserved_container_id=(container_id if delete_container and item["cue_id"] != container_id else preserved_container_id),
-        )
+        finally:
+            invalidate_workspace_reads(reader, workspace_id)
         if not verification["ok"]:
             return _failure(
                 workspace_id, plan, results, deleted_count, index,
@@ -903,7 +905,8 @@ def _token_binding(
         "activity_snapshot": plan[0]["activity_snapshot"] if plan else {},
         "readiness_snapshot": plan[0]["readiness_snapshot"] if plan else {},
         "impact_fingerprint": _fingerprint([item["deletion_impact_fingerprint"] for item in plan]),
-        "plan": plan,
+        # Sign the complete ordered plan without echoing each sibling array in the token.
+        "plan_sha256": hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
     }
 
 
@@ -944,7 +947,7 @@ def _decode_token(token: str | None) -> tuple[dict[str, Any] | None, str | None]
     binding = payload.get("binding")
     if not isinstance(binding, dict) or binding.get("operation_version") != DELETE_OPERATION_VERSION:
         return None, "delete confirmation token operation version is unsupported."
-    if payload["expires_at"] < int(time.time()):
+    if payload["expires_at"] <= int(time.time()):
         return None, "delete confirmation token has expired."
     return payload, None
 
@@ -952,16 +955,11 @@ def _decode_token(token: str | None) -> tuple[dict[str, Any] | None, str | None]
 def _consume_delete_token(token: str | None, payload: dict[str, Any]) -> str | None:
     if not isinstance(token, str):
         return "delete confirmation token is required."
-    digest = hashlib.sha256(token.encode()).hexdigest()
-    now = int(time.time())
-    expires_at = int(payload.get("expires_at", 0))
-    with _CONSUMED_DELETE_TOKENS_LOCK:
-        for consumed, expiry in list(_CONSUMED_DELETE_TOKENS.items()):
-            if expiry < now:
-                del _CONSUMED_DELETE_TOKENS[consumed]
-        if digest in _CONSUMED_DELETE_TOKENS:
-            return "confirmation_already_consumed: delete confirm_token has already been used."
-        _CONSUMED_DELETE_TOKENS[digest] = expires_at
+    error = _DELETE_TOKENS.reserve(token, payload.get("expires_at", 0))
+    if error == "expired":
+        return "delete confirmation token has expired."
+    if error == "consumed":
+        return "confirmation_already_consumed: delete confirm_token has already been used."
     return None
 
 

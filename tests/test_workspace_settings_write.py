@@ -182,7 +182,8 @@ class _SettingsFakeReader(WorkspaceSettingsWriteMixin):
         from types import SimpleNamespace
 
         self.client = SimpleNamespace(config=SimpleNamespace(write_dry_run_default=True))
-        self._read_cache = SimpleNamespace(clear=lambda: None)
+        self.invalidations = []
+        self._read_cache = SimpleNamespace(invalidate_workspace=lambda client, ws: self.invalidations.append(ws))
         self.value: int | float = 0.2
         self.timeout_setter = timeout_setter
         self.running = running or []
@@ -322,6 +323,7 @@ def test_workspace_settings_real_write_attempts_one_setter_and_reads_back(monkey
     readback_calls = [address for address, args in reader.calls if not args]
     assert result.status == "updated"
     assert setter_calls == [(expected_address, (0.4,))]
+    assert reader.invalidations == [WORKSPACE_ID]
     assert readback_calls and all(address == expected_address for address in readback_calls)
     assert result.readback == pytest.approx(0.4)
 
@@ -518,12 +520,16 @@ def test_workspace_settings_replay_and_inconclusive_readback_are_explicit(monkey
     first = reader.edit_general_settings(
         WORKSPACE_ID, "minGoTime", 0.4, dry_run=False, confirm_token=dry.confirm_token
     )
-    replay = reader.edit_general_settings(
-        WORKSPACE_ID, "minGoTime", 0.4, dry_run=False, confirm_token=dry.confirm_token
-    )
     assert first.status == "updated"
-    assert replay.status == "preflight_failed"
-    assert replay.executed_operations == []
+    for baseline, code in ((0.4, "INVALID"), (0.2, "REPLAY")):
+        reader.value = baseline
+        replay = reader.edit_general_settings(
+            WORKSPACE_ID, "minGoTime", 0.4, dry_run=False, confirm_token=dry.confirm_token
+        )
+        assert replay.status == "preflight_failed"
+        assert replay.error_code == f"QLAB_SETTINGS_CONFIRM_TOKEN_{code}"
+        assert replay.executed_operations == []
+    assert [args for _, args in reader.calls if args] == [(0.4,)]
 
     unavailable = _SettingsFakeReader(readback_error=True)
     dry = unavailable.edit_general_settings(WORKSPACE_ID, "minGoTime", 0.4, dry_run=True)
@@ -536,21 +542,36 @@ def test_workspace_settings_replay_and_inconclusive_readback_are_explicit(monkey
     assert setter_calls == [(0.4,)]
 
 
-def test_workspace_settings_expired_token_is_rejected_before_setter(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("during_recheck", [False, True])
+def test_workspace_settings_expired_token_is_rejected_before_setter(
+    monkeypatch: pytest.MonkeyPatch, during_recheck: bool,
+) -> None:
     import time
     import qlab_mcp.settings.write_operations as write_operations
 
     monkeypatch.setattr(write_operations, "check_write_readiness", lambda *_: {"ok": True, "status": "ready"})
-    monkeypatch.setattr(write_operations, "ensure_write_ready", lambda *_: WORKSPACE_ID)
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)
     reader = _SettingsFakeReader()
     dry = reader.edit_general_settings(WORKSPACE_ID, "minGoTime", 0.4, dry_run=True)
-    now = time.time()
-    monkeypatch.setattr(write_operations.time, "time", lambda: now + 301)
+
+    def expire(*_args: object) -> str:
+        nonlocal now
+        now += write_operations.SETTINGS_TOKEN_TTL_SECONDS
+        return WORKSPACE_ID
+
+    monkeypatch.setattr(write_operations, "ensure_write_ready", expire)
+    if not during_recheck:
+        expire()
     result = reader.edit_general_settings(
         WORKSPACE_ID, "minGoTime", 0.4, dry_run=False, confirm_token=dry.confirm_token
     )
 
     assert result.status == "preflight_failed"
+    assert result.errors == {"confirm_token": "confirm_token has expired."}
+    assert result.error_code == "QLAB_SETTINGS_CONFIRM_TOKEN_INVALID"
+    assert "consumed" not in result.message
+    assert not reader.setter_done
     assert result.executed_operations == []
 
 

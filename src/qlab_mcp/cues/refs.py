@@ -167,24 +167,22 @@ def _bounded_cue_refs_from_shallow(
 
         cue_id_value = cue.get("uniqueID")
         if (not isinstance(cue_id_value, str) or not cue_id_value.strip()
-            or (root_cues is not None and
-                (not isinstance(cue.get("type"), str) or not cue["type"].strip()))):
+            or not isinstance(cue.get("type"), str) or not cue["type"].strip()):
             errors[f"depth:{depth}:item:{len(refs)}"] = "QLab shallow cue identity and type must be non-empty strings"
             mark_truncated("invalid_payload")
             return
-        cue_id = str(cue_id_value) if cue_id_value else None
+        cue_id = cue_id_value
         current_cue_list_id = (
             cue_id
-            if parent_id is None and cue_id and cue.get("type") in {"Cue List", "Cue Cart", "Cart"}
+            if parent_id is None and cue.get("type") in {"Cue List", "Cue Cart", "Cart"}
             else cue_list_id
         )
-        if cue_id and cue_id in seen:
-            if root_cues is not None:
-                errors[cue_id] = "Duplicate or cyclic cue identity in scoped traversal"
-                mark_truncated("invalid_payload")
+        identity = cue_id.casefold()
+        if identity in seen:
+            errors[cue_id] = "Duplicate or cyclic cue identity in traversal"
+            mark_truncated("invalid_payload")
             return
-        if cue_id:
-            seen.add(cue_id)
+        seen.add(identity)
         ref = _cue_ref_from_shallow(
             cue,
             parent_id=parent_id,
@@ -192,10 +190,9 @@ def _bounded_cue_refs_from_shallow(
             depth=depth,
         )
         refs.append(ref)
-        if cue_id:
-            known_ids.add(cue_id)
+        known_ids.add(identity)
 
-        if not cue_id or not _is_container_cue(cue):
+        if not _is_container_cue(cue):
             return
         if max_depth is not None and depth >= max_depth:
             mark_truncated("max_depth")
@@ -253,7 +250,7 @@ def _bounded_cue_refs_from_shallow(
                 )
                 child_ids = [str(item["uniqueID"]) for item in id_refs if item.get("uniqueID")]
                 for child_id in child_ids:
-                    known_ids.add(child_id)
+                    known_ids.add(child_id.casefold())
                 ref["child_count"] = len(child_ids)
                 ref["child_count_source"] = "children/uniqueIDs/shallow"
                 ref["child_metadata_status"] = "timeout" if "Timed out" in message or "timed out" in message else "unavailable"
@@ -323,7 +320,7 @@ def _bounded_cue_refs_from_shallow(
             include_children=False,
             cacheable=cacheable,
             tcp_fallback_on_timeout=True,
-        )["cue_lists"] or []
+        )["cue_lists"]
     except Exception as exc:
         return {
             "refs": [],

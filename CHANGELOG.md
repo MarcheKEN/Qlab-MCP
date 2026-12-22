@@ -1,6 +1,40 @@
 # Changelog
 
-## 0.5.1 (Unreleased)
+## 0.5.2 (Git only)
+
+- Recheck document confirmation expiry under the reservation lock and
+  immediately before dispatching Open, Save or Close.
+- Resolve the workspace once per typed cue edit readiness check. Require
+  the exact UUID before connecting at each phase, including when the read
+  cache is disabled. Keep the per-setter permission and activity checks.
+- Skip FastMCP's startup banner and its PyPI update check when launching
+  via `qlab-mcp` or `python -m qlab_mcp.server`.
+- Report an expired General settings confirmation as invalid if it expires
+  during the final recheck. Reserve the replay error for a previously used
+  token. Both failures block the write.
+- Reject indirect Group cycles before issuing move confirmations. Reuse
+  the previous simulated order at each step and keep fresh move readbacks.
+  Accept each cue or root move confirmation once, including no-op batches.
+- Recheck number availability on one fresh tree per batch phase, after
+  checking Light pull dependencies. Preserve per-cue verification.
+- Invalidate affected workspace reads after attempted cue edits, moves,
+  deletes, root creations and OSC settings writes. Discard in-flight results
+  from the cache after invalidation.
+- Issue distinct confirmations for identical Cue List or Cart previews.
+  Recheck expiry when reserving create, delete and OSC settings tokens.
+- Limit metadata reads for list and parent searches, report incomplete
+  replies and reuse verified creation snapshots only for internal previews.
+- Bind delete confirmations to a digest of the ordered plan. The preview
+  still exposes sibling order and deletion impact for review.
+- Register final editor models once, reuse inspection validators and verify
+  the installed wheel's data files. Keep the 90 standard tool schemas.
+- Ship the derived `exhaustive` read-coverage report so installed packages
+  return the same coverage metadata as the repository checkout.
+- Provide four repository authoring skills and a separate simulator-only
+  Wait rehearsal test. Start attempts consume the simulator confirmation
+  before inspection. The standard server exposes no rehearsal tools.
+
+## 0.5.1 (Git only)
 
 - Fix Timecode output mode previews. Verify both MTC and LTC settings before
   confirmation and check the selected destination and timing after the edit.

@@ -7,7 +7,7 @@ import re
 import secrets
 import threading
 import time
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, NamedTuple
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, model_validator
@@ -18,6 +18,7 @@ from ..models import CanonicalWorkspaceUUID
 from ..cues.lists import _inventory
 from ..osc.addressing import _workspace_address
 from .registry import CONTROL_EDIT_TYPES, normalize_update_request
+from ..runtime.read_cache import invalidate_workspace_reads
 from .safety import check_write_readiness, ensure_write_ready, resolve_dry_run
 from .timeouts import setter_reply_timeout, UPDATE_REAL_WRITE_SOFT_BUDGET_SECONDS
 from .tokens import decode_confirm_token, encode_confirm_token
@@ -115,10 +116,19 @@ class TargetCueEditInput(ControlCueEditInput):
     properties: TargetCueEditProperties
 
 
-_FAMILIES = {
-    "control": (ControlCueEditInput, ControlCueEditProperties, CONTROL_EDIT_TYPES, "control_basic", "qlab_edit_control_cues"),
-    "devamp": (DevampCueEditInput, DevampCueEditProperties, ("Devamp",), "devamp_basic", "qlab_edit_devamp_cues"),
-    "target": (TargetCueEditInput, TargetCueEditProperties, ("Target",), "target_basic", "qlab_edit_target_cues"),
+class EditFamily(NamedTuple):
+    input_model: type[BaseModel]
+    properties: type[BaseModel]
+    cue_types: tuple[str, ...]
+    profile: str
+    tool: str
+    adapter: Literal["control", "visual", "remaining"] = "control"
+
+
+_FAMILIES: dict[str, EditFamily] = {
+    "control": EditFamily(ControlCueEditInput, ControlCueEditProperties, CONTROL_EDIT_TYPES, "control_basic", "qlab_edit_control_cues"),
+    "devamp": EditFamily(DevampCueEditInput, DevampCueEditProperties, ("Devamp",), "devamp_basic", "qlab_edit_devamp_cues"),
+    "target": EditFamily(TargetCueEditInput, TargetCueEditProperties, ("Target",), "target_basic", "qlab_edit_target_cues"),
 }
 _DEVAMP_FIELDS = {"devampType", "startNextCueWhenSliceEnds", "stopTargetWhenSliceEnds"}
 _BOOLS.update({"startNextCueWhenSliceEnds", "stopTargetWhenSliceEnds"})
@@ -131,7 +141,7 @@ def _normalize(changes, family="control"):
             [{"property": key, "path": key, "transport": "applescript", "args": [value],
               "arg_values": {"value": value}, "real_write_enabled": True, "requires_confirm_token": True}]
             if key in native else _normalize({key: value}, family))]
-    if family in {"video", "camera", "text"}:
+    if _FAMILIES[family].adapter == "visual":
         from .visual import normalize
         return normalize(changes, family)
     operations = []
@@ -149,10 +159,10 @@ def _normalize(changes, family="control"):
 
 def control_edit_capabilities(kind, triggers=None, *, applescript_available=None):
     family = "devamp" if kind == "Devamp" else "target" if kind == "Target" else "control"
-    _, properties_model, types, _, tool = _FAMILIES[family]
-    if kind not in types:
+    spec = _FAMILIES[family]
+    if kind not in spec.cue_types:
         return {"tool": None, "reason": "Unsupported cue family."}
-    allowed = [field.alias or name for name, field in properties_model.model_fields.items()]
+    allowed = [field.alias or name for name, field in spec.properties.model_fields.items()]
     blocked = {"fadeAndStopOthers": "Requires integer scope readback; boolean cannot identify scope."}
     if triggers is not None and type(triggers.fadeAndStopOthers) is int:
         blocked = {}
@@ -167,7 +177,7 @@ def control_edit_capabilities(kind, triggers=None, *, applescript_available=None
     native = "loadTime" if kind == "Load" else "assignedNumber" if kind == "Target" else None
     if native and applescript_available is not True:
         blocked[native] = "Requires a fresh local AppleScript read, macOS Automation permission, and exactly one running QLab 5.5.10/build 5510 instance."
-    return control_applescript.trigger_capabilities({"tool": tool, "allowed_properties": sorted(set(allowed) - blocked.keys()),
+    return control_applescript.trigger_capabilities({"tool": spec.tool, "allowed_properties": sorted(set(allowed) - blocked.keys()),
             "blocked_properties": blocked, "requires_fresh_preflight": True,
             "property_transports": {native: "applescript"} if native else {},
             "unavailable_via_osc": ["Load Time", "Hotkey/MIDI/Wall Clock setup", "Timecode activation/display", *(["Target Cue Number (assignedNumber)"] if kind == "Target" else [])],
@@ -193,10 +203,10 @@ def _read(reader, ws, uid, keys, family="control", changes=None):
         snapshot = control_applescript.trigger_snapshot(reader, ws, uid, values["type"])
         values.update({key: snapshot[key] for key in native})
         return values
-    if family in {"video", "camera", "text"}:
+    if _FAMILIES[family].adapter == "visual":
         from .visual import read
         return read(reader, ws, uid, keys, changes)
-    if family in {"audio", "mic", "light", "fade", "network", "midi", "midi_file", "timecode", "script"}:
+    if _FAMILIES[family].adapter == "remaining":
         from .remaining import read
         return read(reader, ws, uid, keys, changes)
     from .operations import _try_read_update_values
@@ -307,10 +317,10 @@ def _preflight(reader, ws, item, family="control", *, _core=False, phase_limits=
 
 
 def _family_preflight(reader, ws, item, family="control", *, _core=False, phase_limits=None):
-    if not _core and family in {"audio", "mic", "light", "fade", "network", "midi", "midi_file", "timecode", "script"}:
+    if not _core and _FAMILIES[family].adapter == "remaining":
         from .remaining import preflight
         return preflight(reader, ws, item, family, phase_limits=phase_limits)
-    if family in {"video", "camera", "text"}:
+    if _FAMILIES[family].adapter == "visual":
         from .visual import preflight
         return preflight(reader, ws, item, family, phase_limits=phase_limits)
     if family == "group" and not _core:
@@ -332,8 +342,8 @@ def _family_preflight(reader, ws, item, family="control", *, _core=False, phase_
             raise ValueError("Target UUID contradicts targetMode.")
     before = _read(reader, ws, uid, list(dict.fromkeys([*_CONTEXT, *(_DEVAMP_FIELDS if family == "devamp" else []), *(["mode", "secondTriggerAction"] if family == "group" else []), *changes])))
     kind = before.get("type")
-    if kind not in _FAMILIES[family][2]:
-        raise ValueError(f"{_FAMILIES[family][4]} accepts only {_FAMILIES[family][2]}.")
+    if kind not in _FAMILIES[family].cue_types:
+        raise ValueError(f"{_FAMILIES[family].tool} accepts only {_FAMILIES[family].cue_types}.")
     if any(before.get(k) is not False for k in ("isRunning", "isPaused", "isAuditioning")):
         raise ValueError("Source cue must be inactive.")
     if "duration" in changes and before.get("allowsEditingDuration") is not True:
@@ -386,10 +396,6 @@ def _family_preflight(reader, ws, item, family="control", *, _core=False, phase_
         if not isinstance(resolved, dict) or str(resolved.get("uniqueID", "")).casefold() != patch.casefold():
             raise ValueError("Patch identity could not be verified.")
         dependencies["patch"] = {key: resolved.get(key) for key in ("uniqueID", "name", "deviceID")}
-    if "number" in changes and changes["number"]:
-        nodes = _read_snapshot(reader, ws)["nodes"].values()
-        if any(node.get("number") == changes["number"] and str(node["uniqueID"]).upper() != uid for node in nodes):
-            raise ValueError("Cue number is unavailable or already assigned.")
     if any(key.startswith("timecodeTrigger/") for key in changes):
         dependencies["timecode"] = _timecode(reader, ws, before, changes)
     operations = _normalize(changes, family)
@@ -440,11 +446,74 @@ def _batch_dependency_conflict(bindings):
     return None
 
 
+def _numbers_available(reader: Any, ws: str, results: list[dict[str, Any]], *, dry: bool) -> bool:
+    requested = {row["properties"]["number"]: row for row in results if row["properties"].get("number")}
+    if not requested:
+        return True
+    status = "dry_run_preflight_failed" if dry else "preflight_failed"
+    # Check all sources together, with a new uncached tree at the end of each phase.
+    try:
+        nodes = _read_snapshot(reader, ws)["nodes"]
+        occupied = set()
+        for uid, node in nodes.items():
+            if not str(node.get("type") or "").strip() or not isinstance(node.get("number"), str):
+                raise ValueError("Incomplete cue tree: missing cue type or number.")
+            owner = requested.get(node["number"])
+            if owner and uid != owner["cue_id"].casefold():
+                occupied.add(owner["cue_id"])
+    except Exception as exc:
+        for row in requested.values():
+            row.update(status=status, errors={"preflight": str(exc)})
+        return False
+    for row in requested.values():
+        if row["cue_id"] in occupied or row["cue_id"].casefold() not in nodes:
+            row.update(status=status, errors={"preflight": "Cue number is unavailable or already assigned."})
+    return not any(row["errors"] for row in requested.values())
+
+
+def _batch_confirmations(items, bindings: list[dict[str, Any]]) -> dict[str, int]:
+    tokens: dict[str, int] = {}
+    for item, binding in zip(items, bindings, strict=True):
+        properties = set()
+        for token in item.confirm_gates:
+            payload, error = decode_confirm_token(token, "controlCue", 1, _SECRET)
+            if error or not payload or type(payload.get("expires_at")) is not int or payload["expires_at"] <= int(time.time()):
+                raise ValueError("Confirmation invalid or expired; run a new dry run.")
+            key = payload.get("property")
+            if any(payload.get(k) != v for k, v in binding.items()) or key in properties:
+                raise ValueError("Confirmation baseline, property or dependencies changed.")
+            properties.add(key)
+            tokens[token] = payload["expires_at"]
+        if properties != set(binding["properties"]):
+            raise ValueError("Provide exactly one confirmation for every planned setter.")
+    return tokens
+
+
+def _reserve_confirmations(tokens: dict[str, int]) -> None:
+    with _LOCK:
+        now = int(time.time())
+        for token in list(_CONSUMED):
+            if _CONSUMED[token] <= now:
+                del _CONSUMED[token]
+        if any(token in _CONSUMED or expiry <= now for token, expiry in tokens.items()):
+            raise ValueError("Confirmation expired or already reserved; run a new dry run.")
+        _CONSUMED.update(tokens)
+
+
 def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="control"):
     deadline = time.monotonic() + UPDATE_REAL_WRITE_SOFT_BUDGET_SECONDS
-    input_model, _, _, profile, tool = _FAMILIES[_family]
-    remaining_family = _family in {"audio", "mic", "light", "fade", "network", "midi", "midi_file", "timecode", "script"}
-    items = [input_model.model_validate(x.model_dump(by_alias=True, exclude_unset=True) if isinstance(x, BaseModel) else x) for x in updates]
+    spec = _FAMILIES[_family]
+    input_model, profile, tool = spec.input_model, spec.profile, spec.tool
+    remaining_family = spec.adapter == "remaining"
+    visual_family = spec.adapter == "visual"
+    items = [
+        input_model.model_validate(x.model_dump(by_alias=True, exclude_unset=True) if isinstance(x, BaseModel) else x)
+        for x in updates
+    ]
+    if remaining_family:
+        from .remaining import normalize_item
+        for item in items:
+            normalize_item(item, _family)  # Reject conflicting aliases before any OSC.
     ids = [str(x.cue_id).upper() for x in items]
     if not 1 <= len(items) <= 50 or len(set(ids)) != len(ids):
         raise ValueError("updates requires 1–50 distinct cue UUIDs.")
@@ -459,6 +528,8 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
     bindings = []
 
     def finish(status):
+        if any(row["executed_operations"] for row in results):
+            invalidate_workspace_reads(reader, ws)
         updated = sum(x["status"] in {"updated", "updated_with_confirmed_timeouts"} for x in results)
         success = status in {"dry_run", "updated", "updated_with_confirmed_timeouts"}
         return {"ok": success, "status": status, "workspace_id": ws, "dry_run": dry,
@@ -469,10 +540,7 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
                 "warnings": ["Sequential, non-atomic edits; no automatic rollback or setter retry."], "message": status}
 
     try:
-        resolved = reader._resolve_workspace_id_strict(ws)
-        if str(resolved).upper() != ws:
-            raise ValueError("Workspace identity mismatch.")
-        readiness = check_write_readiness(reader, ws)
+        readiness = check_write_readiness(reader, ws, "id_only")
         if not readiness.get("ok"):
             raise ValueError(readiness.get("message", "Edit access required."))
         if _activity_snapshot(reader, ws)["active_count"]:
@@ -518,6 +586,8 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
         if conflict:
             results[0].update(status="preflight_failed", errors={"dependencies": conflict})
             return finish("preflight_failed")
+    if not _numbers_available(reader, ws, results, dry=dry):
+        return finish("preflight_failed")
     if dry:
         for result, binding in zip(results, bindings, strict=True):
             for plan in result["planned_operations"]:
@@ -529,21 +599,9 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
                 }
                 plan["confirm_token"] = encode_confirm_token("controlCue", 1, payload, _SECRET)
         return finish("dry_run")
-    tokens = []
     try:
-        for item, result, binding in zip(items, results, bindings, strict=True):
-            payloads = {}
-            for token in item.confirm_gates:
-                payload, error = decode_confirm_token(token, "controlCue", 1, _SECRET)
-                if error or not payload or type(payload.get("expires_at")) is not int or payload["expires_at"] <= int(time.time()):
-                    raise ValueError("Confirmation invalid or expired; run a new dry run.")
-                if any(payload.get(k) != v for k, v in binding.items()) or payload.get("property") in payloads:
-                    raise ValueError("Confirmation baseline, property or dependencies changed.")
-                payloads[payload.get("property")] = (token, payload)
-            if set(payloads) != set(result["properties"]):
-                raise ValueError("Provide exactly one confirmation for every planned setter.")
-            tokens.extend(payloads.values())
-        ensure_write_ready(reader, ws)
+        tokens = _batch_confirmations(items, bindings)
+        ensure_write_ready(reader, ws, "id_only")
         if _activity_snapshot(reader, ws)["active_count"]:
             raise ValueError("Workspace activity changed before mutation.")
         phase_limits = {}
@@ -551,17 +609,13 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
             before, changes, _, dependencies = batch_preflight(item, phase_limits)
             if before != binding["before"] or changes != binding["properties"] or dependencies != binding["dependencies"]:
                 raise ValueError("Fresh baseline or target dependencies changed; run a new dry run.")
-        with _LOCK:
-            now = int(time.time())
-            for token in list(_CONSUMED):
-                if _CONSUMED[token] <= now:
-                    del _CONSUMED[token]
-            if any(token in _CONSUMED or payload["expires_at"] <= now for token, payload in tokens):
-                raise ValueError("Confirmation expired or already reserved; run a new dry run.")
-            _CONSUMED.update({token: payload["expires_at"] for token, payload in tokens})
+        if not _numbers_available(reader, ws, results, dry=dry):
+            return finish("preflight_failed")
+        _reserve_confirmations(tokens)
     except Exception as exc:
         results[0].update(status="preflight_failed", errors={"confirmation": str(exc)})
         return finish("preflight_failed")
+    setter_count = sum(len(row["operations"]) for row in results)
     for result, binding in zip(results, bindings, strict=True):
         confirmed_timeout = False
         for plan in result["planned_operations"]:
@@ -571,12 +625,12 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
             try:
                 if time.monotonic() >= deadline:
                     raise ValueError("Batch time budget exhausted; pending setters were not sent.")
-                ensure_write_ready(reader, ws)
+                ensure_write_ready(reader, ws, "id_only")
                 fresh = _read(reader, ws, result["cue_id"], ["uniqueID", "type", key], _family, result["properties"])
                 expected = result["before"][key]
                 if result["after"]:
                     expected = result["after"].get(key, expected)
-                if _family in {"video", "camera", "text"}:
+                if visual_family:
                     from . import visual
                     hook = getattr(visual, "expected_before_setter", None)
                     if hook is not None:
@@ -609,7 +663,7 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
                 if _family == "cue_list":
                     from .cue_lists import check_dependencies
                     check_dependencies(reader, ws, result["cue_id"], binding["dependencies"])
-                if _family in {"video", "camera", "text"}:
+                if visual_family:
                     from .visual import check_dependencies
                     check_dependencies(reader, ws, result["cue_id"], binding["dependencies"])
                 if remaining_family:
@@ -641,7 +695,7 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
                             expected=expected, **context, timeout=min(reader.client.config.timeout, max(0.01, deadline - time.monotonic())))
                     else:
                         reader._request(plan["address"], *plan["args"], workspace_id=ws,
-                                    request_timeout=min(max(0.01, deadline - time.monotonic()), setter_reply_timeout(reader, sum(len(x["operations"]) for x in results))),
+                                    request_timeout=min(max(0.01, deadline - time.monotonic()), setter_reply_timeout(reader, setter_count)),
                                     ensure_always_reply=True, allow_empty_data=True)
                 except (OscPreparationError, control_applescript.AppleScriptPreparationError):
                     attempted = False
@@ -651,19 +705,19 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
                     setter_error = exc
                 result["executed_operations"].append({**plan, "status": "sent", "reply_error": str(setter_error) if setter_error else None})
                 attempted = False
-                verification_keys = [key] if remaining_family or _family in {"video", "camera", "text"} else list(result["properties"])
+                verification_keys = [key] if remaining_family or visual_family else list(result["properties"])
                 after = _read(reader, ws, result["cue_id"], ["uniqueID", "type", *verification_keys], _family, result["properties"])
                 if remaining_family and binding["dependencies"].get("selector"):
                     from .remaining import selector_snapshot
                     selector = binding["dependencies"]["selector"]
                     after["selector_effects"] = selector_snapshot(reader, ws, result["cue_id"], _family, selector["property"])
                 result["after"] = {**(result["after"] or {}), **after}
-                matched = _same(after.get(key), result["properties"][key] if remaining_family or _family in {"video", "camera", "text"} else plan["args"][0])
+                matched = _same(after.get(key), result["properties"][key] if remaining_family or visual_family else plan["args"][0])
                 if remaining_family:
                     from .remaining import matches
                     matched = matches(key, after.get(key), result["properties"][key], binding["dependencies"],
                                       reader, ws, result["cue_id"], selector_effects=after.get("selector_effects"))
-                if _family in {"video", "camera", "text"}:
+                if visual_family:
                     from .visual import matches
                     matched = matches(key, after.get(key), result["properties"][key], binding["dependencies"], reader, ws, result["cue_id"])
                 if key == "timecodeTrigger/text" and isinstance(after.get(key), str):

@@ -258,6 +258,11 @@ def _preview(monkeypatch, destination_number):
         return before, changes, operations, dependencies
 
     monkeypatch.setattr(control, "_preflight", preflight)
+    monkeypatch.setattr(control, "_read_snapshot", lambda *_args: _snapshot(
+        {"uniqueID": EDITED_CUE, "number": "1", "type": "Light"},
+        _source(),
+        {"uniqueID": COLLISION_CUE, "number": "20", "type": "Light"},
+    ))
     return control.edit_control_cues(
         _Reader(),
         WORKSPACE,

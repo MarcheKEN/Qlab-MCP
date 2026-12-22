@@ -969,7 +969,7 @@ EXPECTED_TOOL_CONCEPTS = {
     "qlab_edit_devamp_cues": ("non-atomic", "uuid", "five minutes", "never retried"),
     "qlab_edit_target_cues": ("non-atomic", "uuid", "assignedNumber", "never retried"),
     "qlab_edit_control_cues": ("non-atomic", "uuid", "five minutes", "never retried"),
-    "qlab_edit_group_cues": ("one cue and one property", "Playlist setters require mode 6", "five minutes", "non-atomic"),
+    "qlab_edit_group_cues": ("qlab_edit_cue_lists", "one cue and one property", "Playlist setters require mode 6", "five minutes", "non-atomic"),
     "qlab_create_cue_lists": ("empty root cue lists", "cue carts", "no rollback", "current container", "qlab_move_cue_lists"),
     "qlab_edit_cue_lists": ("exact root uuids", "incoming-timecode", "excludes playhead", "unavailable through osc"),
     "qlab_move_cue_lists": ("root cue lists", "cue carts", "zero-based", "confirm:movecuelists:v1", "non-atomic"),
@@ -1113,6 +1113,13 @@ def test_fastmcp_json_points_to_stdio_server_without_write_env() -> None:
     assert "QLAB_PASSCODE" not in deployment_env
     assert "QLAB_ENABLE_WRITE" not in deployment_env
     assert "QLAB_WRITE_DRY_RUN_DEFAULT" not in deployment_env
+
+
+def test_local_entrypoint_skips_fastmcp_update_banner(monkeypatch) -> None:
+    banners = []
+    monkeypatch.setattr(mcp, "run", lambda **kwargs: banners.append(kwargs.get("show_banner")))
+    server_module.main()
+    assert banners == [False]
 
 
 def test_fastmcp_initialization_reports_project_version_and_universal_guidance() -> None:

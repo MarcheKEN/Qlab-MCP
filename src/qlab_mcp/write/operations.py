@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import hashlib
 import math
 import secrets
-import threading
 import time
 from typing import Any
 from uuid import UUID
@@ -17,7 +15,7 @@ from ..runtime.read_cache import shared_read_cache
 from .allowlist import validate_writable_cue_type, writable_cue_type_label
 from .comparison import is_plain_finite_number as _is_plain_finite_number
 from .safety import check_write_readiness, ensure_write_ready, resolve_dry_run
-from .tokens import decode_confirm_token, encode_confirm_token
+from .tokens import ConfirmationStore, decode_confirm_token, encode_confirm_token
 from .moves import (
     _activity_snapshot as _structural_activity_snapshot,
     _fingerprint as _structural_fingerprint,
@@ -33,8 +31,7 @@ from .cue_lists import create_cue_lists as _create_cue_lists, edit_cue_lists as 
 CREATE_TOKEN_VERSION = 2
 CREATE_TOKEN_TTL_SECONDS = 300
 _CREATE_TOKEN_SECRET = secrets.token_bytes(32)
-_CONSUMED_CREATE_TOKENS: dict[str, int] = {}
-_CONSUMED_CREATE_TOKENS_LOCK = threading.Lock()
+_CREATE_TOKENS = ConfirmationStore()
 CREATE_CUES_TOKEN_VERSION = 2
 CREATE_CUES_TOKEN_TTL_SECONDS = 300
 CREATE_CUES_SOFT_BUDGET_SECONDS = 270.0
@@ -107,6 +104,19 @@ class QLabWriteMixin:
         confirm_token: str | None = None,
         parent_container_id: str | None = None,
     ) -> dict[str, Any]:
+        return self._create_cue(workspace_id, cue_type, dry_run, after_cue_id, confirm_token, parent_container_id)
+
+    def _create_cue(
+        self,
+        workspace_id: str,
+        cue_type: str,
+        dry_run: bool | None = None,
+        after_cue_id: str | None = None,
+        confirm_token: str | None = None,
+        parent_container_id: str | None = None,
+        *,
+        batch_tree: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         workspace = _clean_workspace_id(workspace_id)
         effective_dry_run = resolve_dry_run(self, dry_run)
         osc_cue_type = validate_writable_cue_type(cue_type)
@@ -150,6 +160,7 @@ class QLabWriteMixin:
                 qlab_cue_type=qlab_cue_type,
                 placement_mode=placement_mode,
                 placement_target=placement_target,
+                planning_tree=batch_tree,
             )
             snapshot = prepared["snapshot"]
             activity = prepared["activity"]
@@ -238,7 +249,7 @@ class QLabWriteMixin:
                 errors={"confirm_token": token_error or "create confirmation token is invalid."},
                 message="Create real execution was rejected before any mutating OSC command.",
             )
-        if _create_token_is_consumed(confirm_token):
+        if _CREATE_TOKENS.consumed(confirm_token):
             return _create_failure(
                 workspace,
                 qlab_cue_type,
@@ -284,7 +295,6 @@ class QLabWriteMixin:
             )
 
         read_cache = getattr(self, "_read_cache", shared_read_cache())
-        read_cache.clear()
 
         executed_operations: list[dict[str, Any]] = []
         warnings: list[str] = []
@@ -332,6 +342,8 @@ class QLabWriteMixin:
                         "cue_list_id": placement["parent_id"],
                     }
                 )
+            finally:
+                read_cache.invalidate_workspace(self.client, workspace)
             try:
                 current_id = _read_current_cue_list_id(self, workspace)
             except Exception as exc:
@@ -404,6 +416,7 @@ class QLabWriteMixin:
             created_cue_id = _extract_created_cue_id(new_reply.data)
             new_status = new_reply.status
         except Exception as exc:
+            read_cache.invalidate_workspace(self.client, workspace)
             candidate_cue_ids = []
             timeout_indeterminate = isinstance(exc, OscTimeoutError)
             new_operation["status"] = "error" if isinstance(exc, QLabReplyError) else "indeterminate"
@@ -473,6 +486,7 @@ class QLabWriteMixin:
                     }
                 )
             except Exception as exc:
+                read_cache.invalidate_workspace(self.client, workspace)
                 move_operation["status"] = "indeterminate" if isinstance(exc, OscTimeoutError) else "failed"
                 return {
                     "ok": False,
@@ -505,13 +519,8 @@ class QLabWriteMixin:
         verification: dict[str, Any] | None = None
         verified = True
         try:
-            read_cache.clear()
-            verification = self.get_cue_details(
-                workspace,
-                created_cue_id,
-                "auto",
-            )
-            read_cache.clear()
+            read_cache.invalidate_workspace(self.client, workspace)
+            verification = self.get_cue_details(workspace, created_cue_id, "auto")
             verification_properties = verification.get("properties") if isinstance(verification, dict) else {}
             identity_matches = _created_cue_identity_matches(verification_properties, created_cue_id, qlab_cue_type)
             health = _read_create_health(verification_properties)
@@ -536,7 +545,10 @@ class QLabWriteMixin:
             errors["verification"] = str(exc)
             verification = None
             verified = False
-        structure = _verify_created_structure(self, workspace, created_cue_id, placement, snapshot)
+        try:
+            structure = _verify_created_structure(self, workspace, created_cue_id, placement, snapshot, batch_tree=batch_tree)
+        finally:
+            read_cache.invalidate_workspace(self.client, workspace)
         verification = _merge_create_verification(verification, structure)
         if verification is not None:
             verification["health"] = _read_create_health(verification.get("properties"))
@@ -686,7 +698,7 @@ class QLabWriteMixin:
                 {"confirm_token": token_error or "Invalid confirmation token."},
                 "preflight_failed", planned_operations, destination=destination,
             )
-        if _create_token_is_consumed(confirm_token):
+        if _CREATE_TOKENS.consumed(confirm_token):
             return _create_cues_failure(
                 workspace, labels, False, placement,
                 {"confirm_token": "confirmation_already_consumed: create sequence token has already been used."},
@@ -732,6 +744,9 @@ class QLabWriteMixin:
 
         results: list[dict[str, Any]] = []
         executed_operations: list[dict[str, Any]] = []
+        # Only the internal dry run reuses a verified tree. Execution always rereads
+        # and compares against it, including changes between consecutive creations.
+        batch_tree = fresh_snapshot.copy()
         previous_id: str | None = None
         for index, (wire_type, label) in enumerate(zip(wire_types, labels)):
             if time.monotonic() >= deadline:
@@ -740,14 +755,21 @@ class QLabWriteMixin:
             item_parent = placement["parent_id"] if index == 0 and not item_after else None
             executing = False
             try:
-                item_plan = self.create_cue(workspace, wire_type, dry_run=True, after_cue_id=item_after, parent_container_id=item_parent)
+                item_plan = self._create_cue(
+                    workspace, wire_type, dry_run=True, after_cue_id=item_after,
+                    parent_container_id=item_parent, batch_tree=batch_tree,
+                )
                 if not item_plan.get("ok"):
                     item_result = {**item_plan, "status": "preflight_failed"}
                 elif time.monotonic() >= deadline:
                     return _create_cues_partial_result(workspace, labels, destination, placement, results, planned_operations, executed_operations, {"status": "preflight_failed", "error_code": "create_budget_exhausted", "errors": {"budget": "Create execution budget exhausted before /new."}})
                 else:
                     executing = True
-                    item_result = self.create_cue(workspace, wire_type, dry_run=False, after_cue_id=item_after, parent_container_id=item_parent, confirm_token=item_plan.get("confirm_token"))
+                    item_result = self._create_cue(
+                        workspace, wire_type, dry_run=False, after_cue_id=item_after,
+                        parent_container_id=item_parent, batch_tree=batch_tree,
+                        confirm_token=item_plan.get("confirm_token"),
+                    )
             except Exception as exc:
                 item_result = {"ok": False, "status": "verification_failed" if executing else "preflight_failed", "cleanup_required": executing, "errors": {"exception": str(exc)}, "message": "Create stopped after an unexpected error; inspect before retrying."}
             results.append(_create_cues_item_result(index, label, item_result))
@@ -847,12 +869,14 @@ def _prepare_create_request(
     qlab_cue_type: str,
     placement_mode: str,
     placement_target: str | dict[str, Any],
+    planning_tree: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     snapshot, activity, placement, preflight_error = _create_preflight(
         reader,
         workspace_id,
         placement_mode,
         placement_target,
+        planning_tree=planning_tree,
     )
     placement_error = _validate_create_placement_type(qlab_cue_type, placement)
     if placement_error and not preflight_error:
@@ -884,9 +908,11 @@ def _create_preflight(
     workspace_id: str,
     placement_mode: str,
     placement_target: str | dict[str, Any],
+    *,
+    planning_tree: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any], dict[str, Any] | None, str | None]:
     try:
-        snapshot = _read_structural_snapshot(reader, workspace_id)
+        snapshot = planning_tree if planning_tree is not None else _read_structural_snapshot(reader, workspace_id)
         activity = _structural_activity_snapshot(reader, workspace_id)
     except Exception as exc:
         return None, {}, None, str(exc)
@@ -1162,7 +1188,7 @@ def _decode_create_cues_token(token: str | None) -> tuple[dict[str, Any] | None,
         return None, "create sequence confirmation token signature is invalid."
     if error == "payload" or payload is None:
         return None, "create sequence confirmation token payload is invalid."
-    if not isinstance(payload.get("expires_at"), int) or payload["expires_at"] < int(time.time()):
+    if not isinstance(payload.get("expires_at"), int) or payload["expires_at"] <= int(time.time()):
         return None, "create sequence confirmation token has expired."
     if not isinstance(payload.get("binding"), dict):
         return None, "create sequence confirmation token payload is invalid."
@@ -1341,7 +1367,7 @@ def _decode_create_token(token: str | None) -> tuple[dict[str, Any] | None, str 
     expires_at = payload.get("expires_at")
     if not isinstance(expires_at, int):
         return None, "create confirmation token payload is invalid."
-    if expires_at < int(time.time()):
+    if expires_at <= int(time.time()):
         return None, "create confirmation token has expired."
     if not isinstance(payload.get("binding"), dict):
         return None, "create confirmation token payload is invalid."
@@ -1351,29 +1377,12 @@ def _decode_create_token(token: str | None) -> tuple[dict[str, Any] | None, str 
 def _consume_create_token(token: str | None, payload: dict[str, Any]) -> str | None:
     if not isinstance(token, str):
         return "create confirmation token is required."
-    digest = hashlib.sha256(token.encode()).hexdigest()
-    expires_at = int(payload.get("expires_at", 0))
-    now = int(time.time())
-    with _CONSUMED_CREATE_TOKENS_LOCK:
-        for consumed, expiry in list(_CONSUMED_CREATE_TOKENS.items()):
-            if expiry < now:
-                del _CONSUMED_CREATE_TOKENS[consumed]
-        if digest in _CONSUMED_CREATE_TOKENS:
-            return "confirmation_already_consumed: create confirm_token has already been used."
-        _CONSUMED_CREATE_TOKENS[digest] = expires_at
+    error = _CREATE_TOKENS.reserve(token, payload.get("expires_at", 0))
+    if error == "expired":
+        return "create confirmation token has expired."
+    if error == "consumed":
+        return "confirmation_already_consumed: create confirm_token has already been used."
     return None
-
-
-def _create_token_is_consumed(token: str | None) -> bool:
-    if not isinstance(token, str):
-        return False
-    digest = hashlib.sha256(token.encode()).hexdigest()
-    now = int(time.time())
-    with _CONSUMED_CREATE_TOKENS_LOCK:
-        for consumed, expiry in list(_CONSUMED_CREATE_TOKENS.items()):
-            if expiry < now:
-                del _CONSUMED_CREATE_TOKENS[consumed]
-        return digest in _CONSUMED_CREATE_TOKENS
 
 
 def _create_failure(
@@ -1439,6 +1448,8 @@ def _verify_created_structure(
     created_cue_id: str,
     placement: dict[str, Any],
     before_snapshot: dict[str, Any] | None,
+    *,
+    batch_tree: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     try:
         after = _read_structural_snapshot(reader, workspace_id)
@@ -1466,6 +1477,8 @@ def _verify_created_structure(
             )
         if actual_fingerprint != expected_fingerprint:
             raise UnsafeWriteOperationError("Fresh structural readback detected workspace drift during creation.")
+        if batch_tree is not None:
+            batch_tree.update(after)
         return {
             "ok": True,
             "parent_id": parent_id,

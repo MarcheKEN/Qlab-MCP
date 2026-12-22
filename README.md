@@ -2,7 +2,7 @@
 
 **Give AI agents tools to inspect, create and edit QLab workspaces.**
 
-QLab MCP **0.5.1** connects an MCP-compatible agent to QLab 5, primarily through
+QLab MCP **0.5.2** connects an MCP-compatible agent to QLab 5, primarily through
 OSC. It can organize cues, configure supported properties and inspect workspace
 settings. Selected local functions use fixed AppleScript bridges on macOS.
 Selected Light, Video and Audio settings, saved cue settings, and Playlist
@@ -10,8 +10,9 @@ crossfade duration also use the saved local archive under a guarded close,
 replace and reopen workflow. Network and MIDI settings include a separate,
 read-only view of last-saved patch configuration.
 
-Version **0.5.1** is available from `main` via the Git installation below.
-No GitHub Release has been published for this version.
+The Git instructions below install the default branch. For a specific version,
+check out the matching commit before running `uv sync`. Verify the installed
+version with `.venv/bin/python -c "import qlab_mcp; print(qlab_mcp.__version__)"`.
 
 **Developed and tested with QLab 5.5.10 on macOS.** Other QLab versions may
 behave differently and have not been validated by this project.
@@ -431,7 +432,9 @@ document directly and verify it after reopening. Cue edits do not execute cues.
 ## Read Model
 
 Start with connection and a bounded overview. Find the relevant cues, then use
-the matching family detail tool. Read only the settings needed for those cues.
+the matching family detail tool. For a known list or parent, scope
+`qlab_query_cues` by UUID. This limits per-cue metadata reads. The structural
+scan still follows `max_cues_scanned`, even with a small `max_results`.
 Check pagination, truncation, errors and unavailable fields before claiming a
 complete review. A structural index is not full health or output validation.
 
@@ -448,10 +451,14 @@ complete review. A structural index is not full health or output validation.
 | Contribute or inspect internals | [Contributing](CONTRIBUTING.md) · [Architecture](docs/development/architecture.md) |
 | Browse all documentation | [Documentation index](docs/README.md) |
 
-The repository includes an optional
-[workspace-authoring skill](.agents/skills/qlab-workspace-authoring/SKILL.md)
-for agents that discover project skills. It guides use of the existing tools;
-it adds no permissions or capabilities and is not installed by the Python package.
+Agents that discover project skills can use [Workspace](.agents/skills/qlab-workspace-authoring/SKILL.md),
+[Audio](.agents/skills/qlab-audio-authoring/SKILL.md), [Video](.agents/skills/qlab-video-authoring/SKILL.md)
+and [Light](.agents/skills/qlab-light-authoring/SKILL.md). The skills guide
+existing tools and grant no permissions. The Python package excludes them.
+
+The [rehearsal simulator](docs/user/rehearsal-simulator.md) runs only in an
+explicitly constructed test session. The standard server has no playback tools
+or native rehearsal adapter.
 
 ## License
 

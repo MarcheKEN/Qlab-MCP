@@ -2,21 +2,20 @@
 
 from __future__ import annotations
 
-import hashlib
 import math
 import secrets
 import struct
-import threading
 import time
 from typing import Any
 
 from ..errors import OscPreparationError, OscTimeoutError, QLabReplyError
 from ..models import WorkspaceSettingsEditRequest, WorkspaceSettingsEditResult
 from ..osc.addressing import _workspace_address
+from ..runtime.read_cache import invalidate_workspace_reads
 from ..write.comparison import SETTINGS_NUMERIC_MATCH_REL_TOLERANCE, numeric_values_match
 from ..write.safety import check_write_readiness, ensure_write_ready, resolve_dry_run
 from ..write.timeouts import AFTER_READ_RETRY_DELAYS, setter_reply_timeout
-from ..write.tokens import decode_confirm_token, encode_confirm_token
+from ..write.tokens import ConfirmationStore, decode_confirm_token, encode_confirm_token
 from .write_registry import WorkspaceSettingsWriteSpec, get_workspace_settings_write_spec
 
 
@@ -24,8 +23,8 @@ SETTINGS_TOKEN_FAMILY = "workspaceSettings"
 SETTINGS_TOKEN_VERSION = 1
 SETTINGS_TOKEN_TTL_SECONDS = 300
 _SETTINGS_TOKEN_SECRET = secrets.token_bytes(32)
-_CONSUMED_SETTINGS_TOKENS: dict[str, int] = {}
-_CONSUMED_SETTINGS_TOKENS_LOCK = threading.RLock()
+_SETTINGS_TOKENS = ConfirmationStore()
+_TOKEN_EXPIRED = "confirm_token has expired."
 
 
 def _canonical_float32(value: int | float) -> float:
@@ -57,16 +56,11 @@ def _activity_snapshot(reader: Any, workspace_id: str) -> dict[str, Any]:
 
 
 def _consume_settings_token(token: str, payload: dict[str, Any]) -> str | None:
-    digest = hashlib.sha256(token.encode()).hexdigest()
-    expires_at = int(payload.get("expires_at", 0))
-    now = int(time.time())
-    with _CONSUMED_SETTINGS_TOKENS_LOCK:
-        for consumed, expiry in list(_CONSUMED_SETTINGS_TOKENS.items()):
-            if expiry < now:
-                del _CONSUMED_SETTINGS_TOKENS[consumed]
-        if digest in _CONSUMED_SETTINGS_TOKENS:
-            return "confirmation_already_consumed: workspace settings confirm_token has already been used."
-        _CONSUMED_SETTINGS_TOKENS[digest] = expires_at
+    error = _SETTINGS_TOKENS.reserve(token, payload.get("expires_at", 0))
+    if error == "expired":
+        return _TOKEN_EXPIRED
+    if error == "consumed":
+        return "confirmation_already_consumed: workspace settings confirm_token has already been used."
     return None
 
 
@@ -108,8 +102,8 @@ def _token_error(
     )
     if error or payload is None:
         return None, f"confirm_token is invalid ({error or 'malformed'})."
-    if not isinstance(payload.get("expires_at"), int) or payload["expires_at"] < int(time.time()):
-        return None, "confirm_token has expired."
+    if not isinstance(payload.get("expires_at"), int) or payload["expires_at"] <= int(time.time()):
+        return None, _TOKEN_EXPIRED
     expected = _token_payload(workspace_id, operation, baseline, requested_value, spec)
     for key in ("workspace_id", "operation", "registry_version", "requested_wire_type"):
         if payload.get(key) != expected[key]:
@@ -288,12 +282,15 @@ class WorkspaceSettingsWriteMixin:
                 )
             consume_error = _consume_settings_token(request.confirm_token, payload)
             if consume_error:
+                expired = consume_error == _TOKEN_EXPIRED
                 return self._settings_result(
                     request, workspace, False, fresh_baseline, None, planned, [], readiness=readiness,
                     activity=fresh_activity, warnings=warnings, status="preflight_failed",
-                    errors={"confirm_token": consume_error}, error_code="QLAB_SETTINGS_CONFIRM_TOKEN_REPLAY",
+                    errors={"confirm_token": consume_error},
+                    error_code="QLAB_SETTINGS_CONFIRM_TOKEN_INVALID" if expired else "QLAB_SETTINGS_CONFIRM_TOKEN_REPLAY",
                     suggested_action="Run a fresh dry-run to obtain a single-use token.",
-                    message="Workspace Settings write was blocked because the token was already consumed.",
+                    message=("Workspace Settings write was blocked because the token expired." if expired
+                             else "Workspace Settings write was blocked because the token was already consumed."),
                 )
         except Exception as exc:
             return self._settings_result(
@@ -334,22 +331,23 @@ class WorkspaceSettingsWriteMixin:
             setter_error = str(exc)
             executed[0].update(status="error_pending_verification", error=setter_error)
 
-        if hasattr(self, "_read_cache"):
-            self._read_cache.clear()
-        readback: int | float | None = None
-        readback_error: str | None = None
-        for attempt in range(len(AFTER_READ_RETRY_DELAYS) + 1):
-            try:
-                readback = self._read_settings_number(workspace, spec)
-                if (
-                    numeric_values_match(readback, value, rel_tol=SETTINGS_NUMERIC_MATCH_REL_TOLERANCE)
-                    or attempt == len(AFTER_READ_RETRY_DELAYS)
-                ):
+        try:
+            readback: int | float | None = None
+            readback_error: str | None = None
+            for attempt in range(len(AFTER_READ_RETRY_DELAYS) + 1):
+                try:
+                    readback = self._read_settings_number(workspace, spec)
+                    if (
+                        numeric_values_match(readback, value, rel_tol=SETTINGS_NUMERIC_MATCH_REL_TOLERANCE)
+                        or attempt == len(AFTER_READ_RETRY_DELAYS)
+                    ):
+                        break
+                except Exception as exc:
+                    readback_error = str(exc)
                     break
-            except Exception as exc:
-                readback_error = str(exc)
-                break
-            time.sleep(AFTER_READ_RETRY_DELAYS[attempt])
+                time.sleep(AFTER_READ_RETRY_DELAYS[attempt])
+        finally:
+            invalidate_workspace_reads(self, workspace)
         if readback_error is not None:
             return self._settings_result(
                 request, workspace, False, baseline, None, planned, executed, readiness=readiness,

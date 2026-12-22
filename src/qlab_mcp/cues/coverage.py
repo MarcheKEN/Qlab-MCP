@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import json
 from pathlib import Path
 from typing import Any
 
@@ -125,6 +126,10 @@ def read_coverage_report(dictionary_text: str, gap_limit: int = DEFAULT_GAP_LIMI
 
 @lru_cache(maxsize=1)
 def default_read_coverage_report() -> dict[str, Any]:
+    # Installations ship the derived report without the reference manual.
+    snapshot = Path(__file__).with_name("read_coverage.json")
+    if snapshot.is_file():
+        return json.loads(snapshot.read_text(encoding="utf-8"))
     path = default_qlab_dictionary_path()
     if not path.exists():
         return {

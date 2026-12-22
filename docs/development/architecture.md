@@ -129,6 +129,27 @@ canonical, `scriptText` is not a public OSC key, and `exhaustive` is available
 for cue details rather than mass cue queries. FastMCP/Pydantic schema errors
 and structured runtime errors are separate compatibility surfaces.
 
+Exhaustive cue details include a static read-coverage report. The wheel
+and sdist carry `src/qlab_mcp/cues/read_coverage.json`. Its counts and gap
+examples describe the repository OSC reference and allowlist. They cannot
+establish which routes a running QLab instance accepts. When the dictionary,
+classifier or allowlist changes, regenerate it from the repository root.
+The coverage test compares the entire report and the packaging test loads it
+from the installed wheel.
+
+```sh
+PYTHONPATH=src .venv/bin/python - <<'PY'
+import json
+from pathlib import Path
+from qlab_mcp.cues.coverage import default_qlab_dictionary_path, read_coverage_report
+
+report = read_coverage_report(default_qlab_dictionary_path().read_text(encoding="utf-8"))
+Path("src/qlab_mcp/cues/read_coverage.json").write_text(
+    json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+)
+PY
+```
+
 ## Transport, deadlines and response boundaries
 
 Without a passcode, ordinary requests use a fresh UDP socket bound to an

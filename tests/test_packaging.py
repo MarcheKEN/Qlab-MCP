@@ -70,12 +70,16 @@ import sys
 sys.path.insert(0, sys.argv[1])
 from qlab_mcp.write import video_fx
 from qlab_mcp import saved_cue_settings
+from qlab_mcp.cues.coverage import default_read_coverage_report
 root = Path(sys.argv[1]).resolve()
 assert root in Path(video_fx.__file__).resolve().parents
 assert root in Path(saved_cue_settings.__file__).resolve().parents
 assert video_fx.CATALOGUE
 templates = Path(saved_cue_settings.__file__).parent / 'write' / 'saved_video_fx_templates.json'
 assert json.loads(templates.read_text())['templates']
+coverage = default_read_coverage_report()
+assert coverage['status'] == 'available'
+assert coverage == json.loads((root / 'qlab_mcp/cues/read_coverage.json').read_text(encoding='utf-8'))
 """, str(installed)],
         cwd=tmp_path, check=True, capture_output=True, text=True,
     )

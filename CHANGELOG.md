@@ -18,6 +18,8 @@
   still exposes sibling order and deletion impact for review.
 - Register final editor models once, reuse inspection validators and verify
   the installed wheel's data files. Keep the 90 standard tool schemas.
+- Ship the derived `exhaustive` read-coverage report so installed packages
+  return the same coverage metadata as the repository checkout.
 - Provide four repository authoring skills and a separate simulator-only
   Wait rehearsal test. Start attempts consume the simulator confirmation
   before inspection. The standard server exposes no rehearsal tools.

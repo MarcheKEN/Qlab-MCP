@@ -1,4 +1,12 @@
-# Current Project State — 2026-11-16
+# Current Project State — 2026-12-21
+
+## Timecode output mode and tool contracts — 0.5.1
+
+The [Timecode editor](../user/agent-workflows.md#edit-audio-mic-light-fade-network-midi-midi-file-timecode-and-script-cues)
+now verifies both routes before switching modes. Offline tests cover both
+directions, stale confirmations and unexpected readback. Native availability
+of both patch UUIDs in the same read remains unverified. The public catalogue
+still contains 53 read tools and 37 gated write tools.
 
 ## Network and MIDI authoring — 0.5.0 scope
 

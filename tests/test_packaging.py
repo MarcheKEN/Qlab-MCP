@@ -19,8 +19,8 @@ def test_project_module_and_lock_versions_are_aligned() -> None:
     lock = tomllib.loads((ROOT / "uv.lock").read_text())
     locked_project = next(package for package in lock["package"] if package["name"] == "qlab-mcp")
 
-    assert project["project"]["version"] == "0.5.0"
-    assert qlab_mcp.__version__ == "0.5.0"
+    assert project["project"]["version"] == "0.5.1"
+    assert qlab_mcp.__version__ == project["project"]["version"]
     assert locked_project["version"] == qlab_mcp.__version__
 
 
@@ -40,23 +40,25 @@ def test_build_artifacts_contain_only_release_files(tmp_path: Path) -> None:
             pytest.skip("uv build dependencies unavailable in this sandbox")
         raise
 
-    wheel = next(output.glob("*.whl"))
+    dist = f"qlab_mcp-{qlab_mcp.__version__}"
+    wheel = next(output.glob(f"{dist}-*.whl"))
+    dist_info = f"{dist}.dist-info/"
     with ZipFile(wheel) as archive:
         wheel_members = set(archive.namelist())
         assert wheel_members
         assert all(
-            name.startswith("qlab_mcp/") or name.startswith("qlab_mcp-0.5.0.dist-info/")
+            name.startswith("qlab_mcp/") or name.startswith(dist_info)
             for name in wheel_members
         )
-        metadata = archive.read("qlab_mcp-0.5.0.dist-info/METADATA").decode()
-        assert "Version: 0.5.0\n" in metadata
+        metadata = archive.read(f"{dist_info}METADATA").decode()
+        assert f"Version: {qlab_mcp.__version__}\n" in metadata
         assert "License-Expression: MIT\n" in metadata
         for notice in ("LICENSE", "NOTICE"):
-            assert archive.read(f"qlab_mcp-0.5.0.dist-info/licenses/{notice}") == (ROOT / notice).read_bytes()
+            assert archive.read(f"{dist_info}licenses/{notice}") == (ROOT / notice).read_bytes()
 
-    sdist = next(output.glob("*.tar.gz"))
+    sdist = output / f"{dist}.tar.gz"
     with tarfile.open(sdist, "r:gz") as archive:
-        prefix = "qlab_mcp-0.5.0/"
+        prefix = f"{dist}/"
         members = {member.name.removeprefix(prefix) for member in archive.getmembers()}
         assert members
         assert all(

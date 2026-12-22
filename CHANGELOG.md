@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.5.0 (Unreleased)
+## 0.5.1 (Unreleased)
+
+- Fix Timecode output mode previews. Verify both MTC and LTC settings before
+  confirmation and check the selected destination and timing after the edit.
+  Missing or inconsistent evidence stops the batch. Tested with a fake reader.
+- Clarify which cue editors accept indexed operations and when changes persist.
+  Tool names and input and output schemas are unchanged.
+- Check all 90 tool contracts against a shared FastMCP catalogue in tests.
+
+## 0.5.0 (Git only)
 
 - Add last-saved, read-only Network/MIDI patch configuration to their existing
   workspace settings tools, separate from current OSC observations. Include

@@ -661,7 +661,8 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
                 matched = _same(after.get(key), result["properties"][key] if remaining_family or _family in {"video", "camera", "text"} else plan["args"][0])
                 if remaining_family:
                     from .remaining import matches
-                    matched = matches(key, after.get(key), result["properties"][key], binding["dependencies"], reader, ws, result["cue_id"])
+                    matched = matches(key, after.get(key), result["properties"][key], binding["dependencies"],
+                                      reader, ws, result["cue_id"], selector_effects=after.get("selector_effects"))
                 if _family in {"video", "camera", "text"}:
                     from .visual import matches
                     matched = matches(key, after.get(key), result["properties"][key], binding["dependencies"], reader, ws, result["cue_id"])

@@ -2,7 +2,7 @@
 
 ## Current contract
 
-QLab MCP **0.5.0** exposes 90 tools: 53 reads and 37 gated writes. The [tool catalogue](../user/tools.md)
+QLab MCP **0.5.1** exposes 90 tools: 53 reads and 37 gated writes. The [tool catalogue](../user/tools.md)
 and generated schemas define their arguments; [architecture](../development/architecture.md)
 describes implementation. Generic `qlab_edit_cues` and `qlab_edit_workspace_settings`
 are retired. Use the typed cue-family and scoped workspace-settings editors.

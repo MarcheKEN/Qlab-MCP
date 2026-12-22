@@ -304,6 +304,118 @@ def test_level_readback_accepts_qlab_quantization():
     assert remaining.matches('level/1/1', -2.999948263168335, -3, {}, None, WS, START)
     assert not remaining.matches('level/1/1', -2.99, -3, {}, None, WS, START)
 
+
+@pytest.fixture
+def timecode_reader(reader):
+    reader.values[START].update(type='Timecode', outputType=0, framerate=6,
+        startTime='1:00:00:00', endTime='2:00:00:00', ltcChannel=1, midiPatchID=str(UUID(int=101)))
+    return reader
+
+
+@pytest.mark.parametrize('mode', [0, 1])
+def test_timecode_output_switch_verifies_destination_once(timecode_reader, mode):
+    reader = timecode_reader
+    reader.values[START]['outputType'] = 1 - mode
+    items = confirmed(reader, [{'cue_id': START, 'properties': {'outputType': mode}}], 'timecode')
+    assert not reader.setters
+    result = remaining.edit_remaining_cues(reader, WS, items, False, family='timecode')
+    assert result['ok'], result['results']
+    after = result['results'][0]['after']['selector_effects']
+    assert after['outputType'] == mode
+    patch = 'audioOutputPatchID' if mode else 'midiPatchID'
+    assert after[patch] == reader.values[START][patch]
+    assert reader.setters == [(START, 'outputType', (mode,))]
+
+
+@pytest.mark.parametrize('field', ['audioOutputPatchID', 'midiPatchID', 'ltcChannel', 'startTime'])
+def test_timecode_output_requires_complete_snapshot(timecode_reader, field):
+    reader = timecode_reader
+    del reader.values[START][field]
+    plan = remaining.edit_remaining_cues(reader, WS, [{'cue_id': START, 'properties': {'outputType': 1}}],
+                                        True, family='timecode')
+    assert plan['status'] == 'preflight_failed' and not reader.setters
+    assert not plan['results'][0]['planned_operations']
+    assert 'Timecode' in plan['results'][0]['errors']['preflight']
+
+
+@pytest.mark.parametrize('changes', [
+    None, {'uniqueID': MEMO}, {'type': 'Audio'}, {'outputType': 1},
+    {'framerate': 6.0}, {'ltcChannel': True}, {'midiPatchID': ''},
+    {'audioOutputPatchID': 'unknown'}, {'endTime': '0:00:00:00'},
+    {'midiPatchID': str(UUID(int=102))}, {'endTime': '3:00:00:00'},
+])
+def test_timecode_output_rejects_invalid_aggregate(timecode_reader, monkeypatch, changes):
+    reader = timecode_reader
+    original = reader.read_cue_values
+    reads = []
+
+    def aggregate(*args, **kwargs):
+        reads.append(kwargs.get('cacheable'))
+        if changes is None:
+            raise ValueError('simulated unavailable aggregate')
+        result = original(*args, **kwargs)
+        result['values'].update(changes)
+        return result
+
+    monkeypatch.setattr(reader, 'read_cue_values', aggregate)
+    plan = remaining.edit_remaining_cues(reader, WS, [{'cue_id': START, 'properties': {'outputType': 1}}],
+                                        True, family='timecode')
+    assert reads == [False]
+    assert not plan['ok'] and not plan['results'][0]['planned_operations'] and not reader.setters
+    assert 'preflight' in plan['results'][0]['errors']
+
+
+def test_timecode_output_binds_inactive_destination(timecode_reader):
+    reader = timecode_reader
+    items = confirmed(reader, [{'cue_id': START, 'properties': {'outputType': 1}}], 'timecode')
+    reader.values[START]['audioOutputPatchID'] = str(UUID(int=102))
+    result = remaining.edit_remaining_cues(reader, WS, items, False, family='timecode')
+    assert result['status'] == 'preflight_failed' and not reader.setters
+
+
+@pytest.mark.parametrize('field, value', [('audioOutputPatchID', str(UUID(int=102))), ('ltcChannel', 1.000001)])
+def test_timecode_output_rechecks_inactive_destination_before_setter(timecode_reader, monkeypatch, field, value):
+    reader = timecode_reader
+    items = confirmed(reader, [{'cue_id': START, 'properties': {'outputType': 1}}], 'timecode')
+    original = remaining.check_dependencies
+
+    def changed(*args):
+        reader.values[START][field] = value
+        original(*args)
+
+    monkeypatch.setattr(remaining, 'check_dependencies', changed)
+    result = remaining.edit_remaining_cues(reader, WS, items, False, family='timecode')
+    assert result['status'] == 'preflight_failed' and not reader.setters
+    assert 'outputType' in result['results'][0]['errors']
+
+
+@pytest.mark.parametrize('field, value', [
+    ('ltcChannel', 2), ('endTime', '3:00:00:00'),
+    ('ltcChannel', 1.000001), ('outputType', 1.0), ('framerate', 6.0),
+])
+def test_timecode_output_rejects_unexpected_effects_after_switch(timecode_reader, monkeypatch, field, value):
+    reader = timecode_reader
+    reader.values[MEMO].update(type='Timecode')
+    items = confirmed(reader, [{'cue_id': START, 'properties': {'outputType': 1}},
+                               {'cue_id': MEMO, 'properties': {'name': 'pending'}}], 'timecode')
+    original = reader._request
+
+    def switch(address, *args, **kwargs):
+        response = original(address, *args, **kwargs)
+        if args and address.endswith('/outputType'):
+            reader.values[START][field] = value
+        return response
+
+    monkeypatch.setattr(reader, '_request', switch)
+    result = remaining.edit_remaining_cues(reader, WS, items, False, family='timecode')
+    assert result['results'][0]['status'] == 'verification_inconclusive'
+    if isinstance(value, float):
+        assert 'readback must be an integer' in result['results'][0]['errors']['outputType']
+    else:
+        assert result['results'][0]['after']['selector_effects'][field] == value
+    assert reader.setters == [(START, 'outputType', (1,))]
+
+
 def test_timecode_selector_normalizes_end_and_allows_following_basics(reader):
     reader.values[START].update(type='Timecode', outputType=1, framerate=6,
         startTime='1:00:00:00', endTime='2:00:00:00', duration=3603.6, ltcChannel=0)

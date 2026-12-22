@@ -2654,9 +2654,10 @@ def qlab_edit_audio_cues(
 ) -> UpdateCuesResult:
     """Edit 1–50 exact Audio cue UUIDs: Basics, Triggers and file target, patch UUID, timing/loops, Levels and slices.
 
-    Combine supported Basics, Triggers and saved settings. Optional typed operations
-    select up to 50 indexed destinations per cue. Review the dry run and supply
-    every signed confirm_token in confirm_gates after dry_run; five-minute expiry, single-use.
+    Use properties or up to 50 indexed operations per cue, or both.
+    Check allowed_properties first. Some schema variants are blocked.
+    Review dry_run and supply every signed confirm_token in confirm_gates.
+    Tokens expire after five minutes and are single-use.
     Selectors which reset dependent state require a separate dry run. The complete
     batch is validated and confirmations reserved before the first setter.
     Sequential, non-atomic; each setter is sent once with immediate fresh readback.
@@ -2682,18 +2683,17 @@ def qlab_edit_mic_cues(
 ) -> UpdateCuesResult:
     """Edit 1–50 exact Mic cue UUIDs: Basics, Triggers and input/output patch UUIDs, Levels and input format.
 
-    Combine supported Basics, Triggers and saved settings. Optional typed operations
-    select up to 50 indexed destinations per cue. Review the dry run and supply
-    every signed confirm_token in confirm_gates after dry_run; five-minute expiry, single-use.
+    Use properties or up to 50 indexed operations per cue, or both.
+    Check allowed_properties first. Some schema variants are blocked.
+    Review dry_run and supply every signed confirm_token in confirm_gates.
+    Tokens expire after five minutes and are single-use.
     Selectors which reset dependent state require a separate dry run. The complete
     batch is validated and confirmations reserved before the first setter.
     Sequential, non-atomic; each setter is sent once with immediate fresh readback.
     Failure or uncertain readback stops remaining setters. Never retry; no rollback.
     Mic channels/channelOffset are conditional: a clean local QLab 5.5.10 document and exact patch-to-CoreAudio capacity must be readable; no capture is started.
-    Ask the user before accessing files. File targets need an existing readable
-    absolute path and a supported MIDI format; macOS permissions apply to the MCP
-    process. No folder allowlist is required. Audio Maps, /live, execution, and
-    Script source/compilation are excluded.
+    Ask the user before accessing the saved document. Audio Maps, /live,
+    cue execution and Script source/compilation are excluded.
     """
     return _run_tool(lambda reader: UpdateCuesResult.model_validate(
         edit_remaining_cues(reader, str(workspace_id), updates, dry_run, family="mic")))
@@ -2712,9 +2712,9 @@ def qlab_edit_light_cues(
 ) -> UpdateCuesResult:
     """Edit 1–50 exact Light cue UUIDs: Basics, Triggers and command text, alwaysCollate and subcontroller.
 
-    Combine supported Basics, Triggers and saved settings. Optional typed operations
-    select up to 50 indexed destinations per cue. Review the dry run and supply
-    every signed confirm_token in confirm_gates after dry_run; five-minute expiry, single-use.
+    Use properties only. Omit operations.
+    Review dry_run and supply every signed confirm_token in confirm_gates.
+    Tokens expire after five minutes and are single-use.
     Selectors which reset dependent state require a separate dry run. The complete
     batch is validated and confirmations reserved before the first setter.
     Sequential, non-atomic; each setter is sent once with immediate fresh readback.
@@ -2740,9 +2740,9 @@ def qlab_edit_fade_cues(
 
     Fade audio target and Levels writes remain blocked pending QLab reopen validation.
 
-    Combine supported Basics, Triggers and saved settings. Optional typed operations
-    select up to 50 indexed destinations per cue. Review the dry run and supply
-    every signed confirm_token in confirm_gates after dry_run; five-minute expiry, single-use.
+    Use properties only. All indexed operations are blocked.
+    Review dry_run and supply every signed confirm_token in confirm_gates.
+    Tokens expire after five minutes and are single-use.
     Selectors which reset dependent state require a separate dry run. The complete
     batch is validated and confirmations reserved before the first setter.
     Sequential, non-atomic; each setter is sent once with immediate fresh readback.
@@ -2764,11 +2764,12 @@ def qlab_edit_network_cues(
     updates: Annotated[list[NetworkCueEditInput], Field(min_length=1, max_length=50)],
     dry_run: bool | None = None,
 ) -> UpdateCuesResult:
-    """Edit 1–50 exact Network cue UUIDs: Basics, Triggers and patch UUID, message and fade configuration.
+    """Edit 1–50 exact Network cue UUIDs: Basics, Triggers and customString message text.
 
-    Combine supported Basics, Triggers and saved settings. Optional typed operations
-    select up to 50 indexed destinations per cue. Review the dry run and supply
-    every signed confirm_token in confirm_gates after dry_run; five-minute expiry, single-use.
+    Use properties only. All indexed operations are blocked.
+    Network patch assignment and fade settings are also blocked.
+    Review dry_run and supply every signed confirm_token in confirm_gates.
+    Tokens expire after five minutes and are single-use.
     Selectors which reset dependent state require a separate dry run. The complete
     batch is validated and confirmations reserved before the first setter.
     Sequential, non-atomic; each setter is sent once with immediate fresh readback.
@@ -2790,11 +2791,11 @@ def qlab_edit_midi_cues(
     updates: Annotated[list[MidiCueEditInput], Field(min_length=1, max_length=50)],
     dry_run: bool | None = None,
 ) -> UpdateCuesResult:
-    """Edit 1–50 exact MIDI cue UUIDs: Basics, Triggers and patch UUID and Voice/MSC/SysEx message configuration.
+    """Edit 1–50 exact MIDI cue UUIDs: Basics, Triggers and supported MIDI message settings.
 
-    Combine supported Basics, Triggers and saved settings. Optional typed operations
-    select up to 50 indexed destinations per cue. Review the dry run and supply
-    every signed confirm_token in confirm_gates after dry_run; five-minute expiry, single-use.
+    Use properties only. Omit operations. MIDI patch and SysEx payload writes are blocked.
+    Review dry_run and supply every signed confirm_token in confirm_gates.
+    Tokens expire after five minutes and are single-use.
     Selectors which reset dependent state require a separate dry run. The complete
     batch is validated and confirmations reserved before the first setter.
     Sequential, non-atomic; each setter is sent once with immediate fresh readback.
@@ -2816,15 +2817,18 @@ def qlab_edit_midi_file_cues(
     updates: Annotated[list[MidiFileCueEditInput], Field(min_length=1, max_length=50)],
     dry_run: bool | None = None,
 ) -> UpdateCuesResult:
-    """Edit 1–50 exact MIDI File cue UUIDs: Basics, Triggers and file/patch targets, timing, rate and play count.
+    """Edit 1–50 exact MIDI File cue UUIDs: Basics, Triggers, file target, timing, rate and play count.
 
-    Combine supported Basics, Triggers and saved settings. Optional typed operations
-    select up to 50 indexed destinations per cue. Review the dry run and supply
-    every signed confirm_token in confirm_gates after dry_run; five-minute expiry, single-use.
+    Use properties only. Omit operations. MIDI patch assignment is blocked.
+    Review dry_run and supply every signed confirm_token in confirm_gates.
+    Tokens expire after five minutes and are single-use.
     Selectors which reset dependent state require a separate dry run. The complete
     batch is validated and confirmations reserved before the first setter.
     Sequential, non-atomic; each setter is sent once with immediate fresh readback.
     Failure or uncertain readback stops remaining setters. Never retry; no rollback.
+    Ask the user before accessing files. File targets need an existing readable
+    absolute path and a MIDI Type 0/1 file. macOS permissions apply to the MCP
+    process. No folder allowlist is required.
     Audio Maps, /live, cue execution and Script source/compilation are excluded.
     """
     return _run_tool(lambda reader: UpdateCuesResult.model_validate(
@@ -2844,9 +2848,10 @@ def qlab_edit_timecode_cues(
 ) -> UpdateCuesResult:
     """Edit 1–50 exact Timecode cue UUIDs: Basics, Triggers and MTC/LTC mode, frame rate, time bounds and patches.
 
-    Combine supported Basics, Triggers and saved settings. Optional typed operations
-    select up to 50 indexed destinations per cue. Review the dry run and supply
-    every signed confirm_token in confirm_gates after dry_run; five-minute expiry, single-use.
+    Use properties only. Omit operations.
+    Switching outputType requires readable MTC and LTC settings, including both patch UUIDs.
+    Review dry_run and supply every signed confirm_token in confirm_gates.
+    Tokens expire after five minutes and are single-use.
     Selectors which reset dependent state require a separate dry run. The complete
     batch is validated and confirmations reserved before the first setter.
     Sequential, non-atomic; each setter is sent once with immediate fresh readback.
@@ -2868,11 +2873,11 @@ def qlab_edit_script_cues(
     updates: Annotated[list[ScriptCueEditInput], Field(min_length=1, max_length=50)],
     dry_run: bool | None = None,
 ) -> UpdateCuesResult:
-    """Edit 1–50 exact Script cue UUIDs: Basics, Triggers and saved Basics and supported OSC Triggers.
+    """Edit 1–50 exact Script cue UUIDs: Basics and supported Triggers.
 
-    Combine supported Basics, Triggers and saved settings. Optional typed operations
-    select up to 50 indexed destinations per cue. Review the dry run and supply
-    every signed confirm_token in confirm_gates after dry_run; five-minute expiry, single-use.
+    Use properties only. Omit operations.
+    Review dry_run and supply every signed confirm_token in confirm_gates.
+    Tokens expire after five minutes and are single-use.
     Selectors which reset dependent state require a separate dry run. The complete
     batch is validated and confirmations reserved before the first setter.
     Sequential, non-atomic; each setter is sent once with immediate fresh readback.

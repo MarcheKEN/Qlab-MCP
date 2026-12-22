@@ -85,6 +85,53 @@ def test_expired_and_falsified_tokens(native, monkeypatch):
     assert not any(c[0] == "save" for c in native.calls)
 
 
+@pytest.mark.parametrize("action", ["open", "save", "close"])
+def test_document_token_expiring_while_waiting_for_lock_blocks_event(native, monkeypatch, action):
+    now = 1000.25
+    monkeypatch.setattr(docs, "time", SimpleNamespace(time=lambda: now))
+    target = WS
+    if action == "open":
+        native.documents = []
+        target = native.path
+    elif action == "close":
+        native.documents[0]["modified"] = False
+    operation = getattr(docs, action + "_workspace")
+    token = operation(native.reader, target)["confirm_token"]
+
+    class DelayedLock:
+        def __enter__(self):
+            nonlocal now
+            now = 1000.25 + docs._TOKEN_SECONDS
+
+        def __exit__(self, *args):
+            pass
+
+    monkeypatch.setattr(docs, "_LOCK", DelayedLock())
+    result = operation(native.reader, target, False, token)
+    assert result["status"] == "blocked" and "expired" in result["error"]
+    assert result["executed_operations"] == []
+    assert all(call[0] == "inventory" for call in native.calls)
+
+
+def test_document_token_expiring_during_final_disk_check_blocks_event(native, monkeypatch):
+    now = 1000.25
+    monkeypatch.setattr(docs, "time", SimpleNamespace(time=lambda: now))
+    token = docs.save_workspace(native.reader, WS)["confirm_token"]
+    fingerprint = docs._fingerprint
+
+    def delayed_check(path):
+        nonlocal now
+        if token in docs._USED:
+            now += docs._TOKEN_SECONDS
+        return fingerprint(path)
+
+    monkeypatch.setattr(docs, "_fingerprint", delayed_check)
+    result = docs.save_workspace(native.reader, WS, False, token)
+    assert result["status"] == "blocked" and "expired" in result["error"]
+    assert result["executed_operations"] == []
+    assert all(call[0] == "inventory" for call in native.calls)
+
+
 def test_close_never_discards_dirty_changes(native):
     assert not docs.close_workspace(native.reader, WS)["ok"]
     native.documents[0]["modified"] = False

@@ -260,24 +260,26 @@ def _token(action: str, baseline: dict) -> str:
         "nonce": secrets.token_hex(16)}, _SECRET)
 
 
-def _reserve(token: Any, action: str, baseline: dict) -> None:
+def _reserve(token: Any, action: str, baseline: dict) -> float:
     if not isinstance(token, str):
         raise ValueError("A fresh document confirmation token is required.")
     payload, error = decode_confirm_token(token, "workspaceDocument", 1, _SECRET)
     if error or payload is None:
         raise ValueError(f"Invalid document confirmation token: {error}.")
     expiry = payload.get("expires_at")
-    if type(expiry) not in {int, float} or not math.isfinite(expiry) or time.time() >= expiry:
-        raise ValueError("Document confirmation token expired.")
-    if payload.get("action") != action or payload.get("baseline") != baseline:
-        raise ValueError("Document confirmation token does not match the fresh plan.")
     with _LOCK:
+        now = time.time()
+        if type(expiry) not in {int, float} or not math.isfinite(expiry) or now >= expiry:
+            raise ValueError("Document confirmation token expired.")
+        if payload.get("action") != action or payload.get("baseline") != baseline:
+            raise ValueError("Document confirmation token does not match the fresh plan.")
         for used, deadline in list(_USED.items()):
-            if time.time() >= deadline:
+            if now >= deadline:
                 del _USED[used]
         if token in _USED:
             raise ValueError("Document confirmation token was already used.")
         _USED[token] = expiry
+        return expiry
 
 
 def get_workspace_document(reader: Any, workspace_id: str) -> dict:
@@ -313,11 +315,11 @@ def _existing(reader: Any, workspace_id: str, action: str, dry_run: bool, confir
             readback=inventory)
         if dry_run:
             return {**plan, "confirm_token": _token(action, baseline)}
-        _reserve(confirm_token, action, baseline)
+        expiry = _reserve(confirm_token, action, baseline)
     except Exception as exc:
         return _result(False, "blocked", error=str(exc))
     with _LOCK:
-        return _execute(reader, action, operation, plan, baseline, workspace_id=ws,
+        return _execute(reader, action, operation, plan, baseline, expiry, workspace_id=ws,
             path=row["path"], expected_modified=row["modified"])
 
 
@@ -346,20 +348,22 @@ def open_workspace(reader: Any, path: str, dry_run: bool = True, confirm_token: 
         plan = _result(True, "planned", planned_operations=[operation], path=str(target), readback=inventory)
         if dry_run:
             return {**plan, "confirm_token": _token("open", baseline)}
-        _reserve(confirm_token, "open", baseline)
+        expiry = _reserve(confirm_token, "open", baseline)
     except Exception as exc:
         return _result(False, "blocked", error=str(exc))
     with _LOCK:
-        return _execute(reader, "open", operation, plan, baseline, path=str(target), expected_inventory=rows)
+        return _execute(reader, "open", operation, plan, baseline, expiry, path=str(target), expected_inventory=rows)
 
 
-def _execute(reader: Any, action: str, operation: dict, plan: dict, baseline: dict, **payload: Any) -> dict:
+def _execute(reader: Any, action: str, operation: dict, plan: dict, baseline: dict, expiry: float, **payload: Any) -> dict:
     try:
         # Recheck disk after reserving the token and before the single native event.
         if "fingerprint" in baseline:
             path = payload["path"]
             if _fingerprint(_path(path)) != baseline["fingerprint"]:
                 return {**plan, "ok": False, "status": "blocked", "error": "Workspace file changed before event."}
+        if time.time() >= expiry:
+            raise ValueError("Document confirmation token expired.")
     except Exception as exc:
         return {**plan, "ok": False, "status": "blocked", "error": str(exc)}
     error = None

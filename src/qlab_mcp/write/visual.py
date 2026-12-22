@@ -555,10 +555,6 @@ def preflight(reader, ws, item, family, *, phase_limits=None):
         if "stageID" in changes:
             raise ValueError("Assign the stage separately before assigning NDI audio.")
         dependencies["ndi_audio"] = _ndi_context(reader, ws, uid)
-    if "number" in changes and changes["number"]:
-        nodes = control._read_snapshot(reader, ws)["nodes"].values()
-        if any(node.get("number") == changes["number"] and str(node["uniqueID"]).upper() != uid for node in nodes):
-            raise ValueError("Cue number is already assigned.")
     if any(key.startswith("timecodeTrigger/") for key in changes):
         dependencies["timecode"] = control._timecode(reader, ws, before, changes)
     if "text" in changes or any(key.startswith("text/format/") for key in changes):

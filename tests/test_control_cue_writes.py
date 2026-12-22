@@ -30,7 +30,7 @@ class Reader:
                   "timecodeTrigger/bits": 0, "timecodeTrigger/text": "1:00:00:00"}
             for i, (uid, kind) in enumerate([(START, "Start"), (WAIT, "Wait"), (MEMO, "Memo"), (TARGET, "Audio")])
         }
-        self.values[LIST] = {"uniqueID": LIST, "type": "Cue List", "timecodeSMPTEFormat": 3}
+        self.values[LIST] = {"uniqueID": LIST, "type": "Cue List", "number": "", "timecodeSMPTEFormat": 3}
         for uid in (START, WAIT, MEMO, TARGET):
             self.values[uid]["timecodeTrigger"] = dict(hours=1, minutes=0, seconds=0, frames=0, bits=0)
         self.setters = []
@@ -380,3 +380,39 @@ def test_timecode_cumulative_component_setters_advance_baseline(reader):
     assert result['ok'] and len(reader.setters)==2
     assert reader.values[START]['timecodeTrigger']['hours']==2
     assert reader.values[START]['timecodeTrigger']['frames']==5
+
+
+@pytest.mark.parametrize("problem", [None, "occupied", "incomplete", "missing_source", "missing_number"])
+def test_number_validation_once_at_end_of_each_phase(reader, monkeypatch, problem):
+    calls = []
+
+    def snapshot(*args):
+        calls.append(True)
+        nodes = {k: v.copy() for k, v in reader.values.items()}
+        if len(calls) == 3:
+            if problem == "occupied":
+                nodes[TARGET]["number"] = "new1"
+            elif problem == "incomplete":
+                nodes[TARGET].pop("type")
+            elif problem == "missing_source":
+                del nodes[WAIT]
+            elif problem == "missing_number":
+                nodes[TARGET].pop("number")
+        return {"nodes": nodes}
+
+    monkeypatch.setattr(writes, "_read_snapshot", snapshot)
+    result = execute(reader, [request(number="new1"), request(WAIT, number="new2")])
+    assert len(calls) == 3
+    assert result["ok"] is (problem is None)
+    assert len(reader.setters) == (0 if problem else 2)
+
+
+def test_number_collision_identifies_the_affected_row(reader, monkeypatch):
+    monkeypatch.setattr(writes, "_read_snapshot", lambda *args: {"nodes": reader.values})
+    result = writes.edit_control_cues(reader, WS, [
+        request(number="free"), request(WAIT, number=reader.values[TARGET]["number"])
+    ], True)
+    first, second = result["results"]
+    assert not result["ok"] and not first["errors"] and second["errors"]
+    assert all("confirm_token" not in op for row in result["results"] for op in row["planned_operations"])
+    assert not reader.setters

@@ -387,10 +387,6 @@ def _family_preflight(reader, ws, item, family="control", *, _core=False, phase_
         if not isinstance(resolved, dict) or str(resolved.get("uniqueID", "")).casefold() != patch.casefold():
             raise ValueError("Patch identity could not be verified.")
         dependencies["patch"] = {key: resolved.get(key) for key in ("uniqueID", "name", "deviceID")}
-    if "number" in changes and changes["number"]:
-        nodes = _read_snapshot(reader, ws)["nodes"].values()
-        if any(node.get("number") == changes["number"] and str(node["uniqueID"]).upper() != uid for node in nodes):
-            raise ValueError("Cue number is unavailable or already assigned.")
     if any(key.startswith("timecodeTrigger/") for key in changes):
         dependencies["timecode"] = _timecode(reader, ws, before, changes)
     operations = _normalize(changes, family)
@@ -439,6 +435,31 @@ def _batch_dependency_conflict(bindings):
                 ):
                     return 'Separate cue number changes that affect Light cue pulls.'
     return None
+
+
+def _numbers_available(reader: Any, ws: str, results: list[dict[str, Any]], *, dry: bool) -> bool:
+    requested = {row["properties"]["number"]: row for row in results if row["properties"].get("number")}
+    if not requested:
+        return True
+    status = "dry_run_preflight_failed" if dry else "preflight_failed"
+    # Check all sources together, with a new uncached tree at the end of each phase.
+    try:
+        nodes = _read_snapshot(reader, ws)["nodes"]
+        occupied = set()
+        for uid, node in nodes.items():
+            if not str(node.get("type") or "").strip() or not isinstance(node.get("number"), str):
+                raise ValueError("Incomplete cue tree: missing cue type or number.")
+            owner = requested.get(node["number"])
+            if owner and uid != owner["cue_id"]:
+                occupied.add(owner["cue_id"])
+    except Exception as exc:
+        for row in requested.values():
+            row.update(status=status, errors={"preflight": str(exc)})
+        return False
+    for row in requested.values():
+        if row["cue_id"] in occupied or row["cue_id"] not in nodes:
+            row.update(status=status, errors={"preflight": "Cue number is unavailable or already assigned."})
+    return not any(row["errors"] for row in requested.values())
 
 
 def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="control"):
@@ -521,6 +542,8 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
         if conflict:
             results[0].update(status="preflight_failed", errors={"dependencies": conflict})
             return finish("preflight_failed")
+    if not _numbers_available(reader, ws, results, dry=dry):
+        return finish("preflight_failed")
     if dry:
         for result, binding in zip(results, bindings, strict=True):
             for plan in result["planned_operations"]:
@@ -554,6 +577,8 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
             before, changes, _, dependencies = batch_preflight(item, phase_limits)
             if before != binding["before"] or changes != binding["properties"] or dependencies != binding["dependencies"]:
                 raise ValueError("Fresh baseline or target dependencies changed; run a new dry run.")
+        if not _numbers_available(reader, ws, results, dry=dry):
+            return finish("preflight_failed")
         with _LOCK:
             now = int(time.time())
             for token in list(_CONSUMED):

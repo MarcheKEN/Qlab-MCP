@@ -107,6 +107,19 @@ class QLabWriteMixin:
         confirm_token: str | None = None,
         parent_container_id: str | None = None,
     ) -> dict[str, Any]:
+        return self._create_cue(workspace_id, cue_type, dry_run, after_cue_id, confirm_token, parent_container_id)
+
+    def _create_cue(
+        self,
+        workspace_id: str,
+        cue_type: str,
+        dry_run: bool | None = None,
+        after_cue_id: str | None = None,
+        confirm_token: str | None = None,
+        parent_container_id: str | None = None,
+        *,
+        batch_tree: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         workspace = _clean_workspace_id(workspace_id)
         effective_dry_run = resolve_dry_run(self, dry_run)
         osc_cue_type = validate_writable_cue_type(cue_type)
@@ -150,6 +163,7 @@ class QLabWriteMixin:
                 qlab_cue_type=qlab_cue_type,
                 placement_mode=placement_mode,
                 placement_target=placement_target,
+                planning_tree=batch_tree,
             )
             snapshot = prepared["snapshot"]
             activity = prepared["activity"]
@@ -537,7 +551,7 @@ class QLabWriteMixin:
             errors["verification"] = str(exc)
             verification = None
             verified = False
-        structure = _verify_created_structure(self, workspace, created_cue_id, placement, snapshot)
+        structure = _verify_created_structure(self, workspace, created_cue_id, placement, snapshot, batch_tree=batch_tree)
         verification = _merge_create_verification(verification, structure)
         if verification is not None:
             verification["health"] = _read_create_health(verification.get("properties"))
@@ -733,6 +747,9 @@ class QLabWriteMixin:
 
         results: list[dict[str, Any]] = []
         executed_operations: list[dict[str, Any]] = []
+        # Only the internal dry run reuses a verified tree. Execution always rereads
+        # and compares against it, including changes between consecutive creations.
+        batch_tree = fresh_snapshot.copy()
         previous_id: str | None = None
         for index, (wire_type, label) in enumerate(zip(wire_types, labels)):
             if time.monotonic() >= deadline:
@@ -741,14 +758,21 @@ class QLabWriteMixin:
             item_parent = placement["parent_id"] if index == 0 and not item_after else None
             executing = False
             try:
-                item_plan = self.create_cue(workspace, wire_type, dry_run=True, after_cue_id=item_after, parent_container_id=item_parent)
+                item_plan = self._create_cue(
+                    workspace, wire_type, dry_run=True, after_cue_id=item_after,
+                    parent_container_id=item_parent, batch_tree=batch_tree,
+                )
                 if not item_plan.get("ok"):
                     item_result = {**item_plan, "status": "preflight_failed"}
                 elif time.monotonic() >= deadline:
                     return _create_cues_partial_result(workspace, labels, destination, placement, results, planned_operations, executed_operations, {"status": "preflight_failed", "error_code": "create_budget_exhausted", "errors": {"budget": "Create execution budget exhausted before /new."}})
                 else:
                     executing = True
-                    item_result = self.create_cue(workspace, wire_type, dry_run=False, after_cue_id=item_after, parent_container_id=item_parent, confirm_token=item_plan.get("confirm_token"))
+                    item_result = self._create_cue(
+                        workspace, wire_type, dry_run=False, after_cue_id=item_after,
+                        parent_container_id=item_parent, batch_tree=batch_tree,
+                        confirm_token=item_plan.get("confirm_token"),
+                    )
             except Exception as exc:
                 item_result = {"ok": False, "status": "verification_failed" if executing else "preflight_failed", "cleanup_required": executing, "errors": {"exception": str(exc)}, "message": "Create stopped after an unexpected error; inspect before retrying."}
             results.append(_create_cues_item_result(index, label, item_result))
@@ -848,12 +872,14 @@ def _prepare_create_request(
     qlab_cue_type: str,
     placement_mode: str,
     placement_target: str | dict[str, Any],
+    planning_tree: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     snapshot, activity, placement, preflight_error = _create_preflight(
         reader,
         workspace_id,
         placement_mode,
         placement_target,
+        planning_tree=planning_tree,
     )
     placement_error = _validate_create_placement_type(qlab_cue_type, placement)
     if placement_error and not preflight_error:
@@ -885,9 +911,11 @@ def _create_preflight(
     workspace_id: str,
     placement_mode: str,
     placement_target: str | dict[str, Any],
+    *,
+    planning_tree: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any], dict[str, Any] | None, str | None]:
     try:
-        snapshot = _read_structural_snapshot(reader, workspace_id)
+        snapshot = planning_tree if planning_tree is not None else _read_structural_snapshot(reader, workspace_id)
         activity = _structural_activity_snapshot(reader, workspace_id)
     except Exception as exc:
         return None, {}, None, str(exc)
@@ -1440,6 +1468,8 @@ def _verify_created_structure(
     created_cue_id: str,
     placement: dict[str, Any],
     before_snapshot: dict[str, Any] | None,
+    *,
+    batch_tree: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     try:
         after = _read_structural_snapshot(reader, workspace_id)
@@ -1467,6 +1497,8 @@ def _verify_created_structure(
             )
         if actual_fingerprint != expected_fingerprint:
             raise UnsafeWriteOperationError("Fresh structural readback detected workspace drift during creation.")
+        if batch_tree is not None:
+            batch_tree.update(after)
         return {
             "ok": True,
             "parent_id": parent_id,

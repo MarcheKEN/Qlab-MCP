@@ -259,7 +259,7 @@ def test_create_cues_places_one_cue_in_empty_cart(monkeypatch: pytest.MonkeyPatc
         "parent_children": [], "parent_fingerprint": write_operations._structural_fingerprint([]),
         "tree_fingerprint": write_operations._create_tree_fingerprint(snapshot),
     }
-    monkeypatch.setattr(write_operations, "_create_preflight", lambda *_: (
+    monkeypatch.setattr(write_operations, "_create_preflight", lambda *_, **kw: (
         snapshot, {"active_count": 0}, placement, None
     ))
     monkeypatch.setattr(write_operations, "ensure_write_ready", lambda *_: "ws-1")
@@ -275,7 +275,7 @@ def test_create_cues_places_one_cue_in_empty_cart(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(write_operations, "_structural_activity_snapshot", lambda *_: {"active_count": 0})
     calls: list[tuple[str | None, str | None, bool]] = []
 
-    def fake_create_cue(_workspace, _cue_type, dry_run=None, after_cue_id=None, parent_container_id=None, confirm_token=None):
+    def fake_create_cue(_workspace, _cue_type, dry_run=None, after_cue_id=None, parent_container_id=None, confirm_token=None, *, batch_tree=None):
         del confirm_token
         calls.append((after_cue_id, parent_container_id, bool(dry_run)))
         if dry_run:
@@ -283,7 +283,7 @@ def test_create_cues_places_one_cue_in_empty_cart(monkeypatch: pytest.MonkeyPatc
         return {"ok": True, "status": "created", "created_cue_id": created_id}
 
     stub = Stub()
-    stub.create_cue = fake_create_cue
+    stub._create_cue = fake_create_cue
     planned = write_operations.QLabWriteMixin.create_cues(
         stub, "ws-1", ["audio"], dry_run=True, cue_cart_id=cart_id
     )
@@ -308,7 +308,7 @@ def test_create_cues_chains_verified_ids(monkeypatch: pytest.MonkeyPatch) -> Non
         "parent_by_child": {anchor: parent},
         "children_by_parent": {parent: [anchor]},
     }
-    monkeypatch.setattr(write_operations, "_create_preflight", lambda *_: (
+    monkeypatch.setattr(write_operations, "_create_preflight", lambda *_, **kw: (
         snapshot,
         {"active_count": 0, "active_cue_ids": []},
         {
@@ -338,7 +338,7 @@ def test_create_cues_chains_verified_ids(monkeypatch: pytest.MonkeyPatch) -> Non
         "44444444-4444-4444-8444-444444444444",
     ])
 
-    def fake_create_cue(_workspace, cue_type, dry_run=None, after_cue_id=None, parent_container_id=None, confirm_token=None):
+    def fake_create_cue(_workspace, cue_type, dry_run=None, after_cue_id=None, parent_container_id=None, confirm_token=None, *, batch_tree=None):
         del parent_container_id, confirm_token
         calls.append((cue_type, after_cue_id, bool(dry_run)))
         if dry_run:
@@ -347,7 +347,7 @@ def test_create_cues_chains_verified_ids(monkeypatch: pytest.MonkeyPatch) -> Non
         return {"ok": True, "status": "created", "created_cue_id": cue_id, "executed_operations": [{"operation": "new"}]}
 
     stub = Stub()
-    stub.create_cue = fake_create_cue
+    stub._create_cue = fake_create_cue
     planned = write_operations.QLabWriteMixin.create_cues(
         stub, "ws-1", ["memo", "audio"], dry_run=True, cue_list_id=parent
     )
@@ -412,7 +412,7 @@ def test_create_cues_stops_before_the_next_item_after_failure(monkeypatch: pytes
         "tree_fingerprint": write_operations._create_tree_fingerprint(snapshot),
         "status": "anchored",
     }
-    monkeypatch.setattr(write_operations, "_create_preflight", lambda *_: (
+    monkeypatch.setattr(write_operations, "_create_preflight", lambda *_, **kw: (
         snapshot, {"active_count": 0, "active_cue_ids": []}, placement, None
     ))
     monkeypatch.setattr(write_operations, "ensure_write_ready", lambda *_: "ws-1")
@@ -427,7 +427,7 @@ def test_create_cues_stops_before_the_next_item_after_failure(monkeypatch: pytes
     calls: list[tuple[str, bool, str | None]] = []
     created_id = "33333333-3333-4333-8333-333333333333"
 
-    def fake_create_cue(_workspace, cue_type, dry_run=None, after_cue_id=None, parent_container_id=None, confirm_token=None):
+    def fake_create_cue(_workspace, cue_type, dry_run=None, after_cue_id=None, parent_container_id=None, confirm_token=None, *, batch_tree=None):
         del parent_container_id, confirm_token
         calls.append((cue_type, bool(dry_run), after_cue_id))
         if dry_run:
@@ -437,7 +437,7 @@ def test_create_cues_stops_before_the_next_item_after_failure(monkeypatch: pytes
         return {"ok": True, "status": "created", "created_cue_id": created_id, "executed_operations": [{"operation": "new"}]}
 
     stub = Stub()
-    stub.create_cue = fake_create_cue
+    stub._create_cue = fake_create_cue
     planned = write_operations.QLabWriteMixin.create_cues(
         stub, "ws-1", ["memo", "audio", "wait"], dry_run=True, cue_list_id=parent
     )
@@ -3196,7 +3196,7 @@ def test_create_batch_keeps_confirmed_results_and_never_resends(kind, uncertain)
 @pytest.mark.parametrize("stage", ["plan", "execute", "final"])
 def test_create_batch_catches_escaping_errors_without_losing_results(monkeypatch, stage):
     reader = BatchCreateReader()
-    original = reader.create_cue
+    original = reader._create_cue
     def injected(*args, **kwargs):
         if reader.new_count == 1 and kwargs["dry_run"] == (stage == "plan"):
             raise OSError("injected failure")
@@ -3204,12 +3204,40 @@ def test_create_batch_catches_escaping_errors_without_losing_results(monkeypatch
     if stage == "final":
         monkeypatch.setattr(write_operations, "_verify_created_batch", lambda *_: (_ for _ in ()).throw(OSError("final read failed")))
     else:
-        reader.create_cue = injected
+        reader._create_cue = injected
     result = _run_create_batch(reader, ["memo", "wait"])
     assert result["status"] == "partial_failed"
     assert result["created_count"] == (2 if stage == "final" else 1)
     assert not result["batch_verified"]
     assert result["uncertain_indices"] == ([1] if stage == "execute" else [])
+
+
+def test_create_batch_reads_before_each_write_and_after_each_creation():
+    from unittest.mock import patch
+
+    reader = BatchCreateReader("Cue List", True)
+    with patch.object(reader, "get_cue_lists", wraps=reader.get_cue_lists) as snapshots:
+        result = _run_create_batch(reader, ["memo", "wait", "memo"])
+    assert result["batch_verified"] and reader.new_count == 3
+    # Outer preview, execution, revalidation, final audit, plus two trees per cue.
+    assert snapshots.call_count == 4 + 2 * reader.new_count
+
+
+def test_create_batch_rejects_anchor_drift_before_next_new(monkeypatch):
+    reader = BatchCreateReader("Cue List", True)
+    original = reader._create_cue
+
+    def change_order(*args, **kwargs):
+        result = original(*args, **kwargs)
+        if kwargs["dry_run"] and reader.new_count == 1:
+            reader.tree[reader.target_id].reverse()
+        return result
+
+    monkeypatch.setattr(reader, "_create_cue", change_order)
+    result = _run_create_batch(reader, ["memo", "memo", "memo"])
+    assert result["status"] == "partial_failed"
+    assert reader.new_count == result["created_count"] == 1
+    assert result["pending_indices"] == [2]
 
 
 def test_create_batch_budget_stops_before_next_new(monkeypatch):
@@ -3285,13 +3313,13 @@ def test_create_batch_budget_after_planning_does_not_send_new(monkeypatch):
     clock = [0.0]
     monkeypatch.setattr(write_operations.time, "monotonic", lambda: clock[0])
     reader = BatchCreateReader()
-    original = reader.create_cue
+    original = reader._create_cue
     def plan_then_expire(*args, **kwargs):
         result = original(*args, **kwargs)
         if kwargs["dry_run"]:
             clock[0] = 271.0
         return result
-    reader.create_cue = plan_then_expire
+    reader._create_cue = plan_then_expire
     result = _run_create_batch(reader, ["memo", "wait"])
     assert result["status"] == "preflight_failed" and reader.new_count == 0
     assert result["pending_indices"] == [0, 1] and result["uncertain_indices"] == []

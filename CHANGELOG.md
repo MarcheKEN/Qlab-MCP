@@ -2,9 +2,10 @@
 
 ## 0.5.2rc1 (Unreleased)
 
-- Reject indirect Group cycles before issuing move confirmations. Recheck
-  number availability on one fresh tree per batch phase, after checking
-  Light pull dependencies. Preserve per-cue verification.
+- Reject indirect Group cycles before issuing move confirmations. Reuse
+  the previous simulated order at each step and keep fresh move readbacks.
+- Recheck number availability on one fresh tree per batch phase, after
+  checking Light pull dependencies. Preserve per-cue verification.
 - Invalidate affected workspace reads after attempted cue edits, moves,
   deletes, root creations and OSC settings writes. Discard in-flight results
   from the cache after invalidation.

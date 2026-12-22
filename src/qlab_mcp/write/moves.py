@@ -308,9 +308,10 @@ def _execute_linear_batch(
     moved_count = 0
     affected_parents = _affected_parents(initial_snapshot["children_by_parent"], moves)
     root_moves = "__root__" in initial_snapshot["children_by_parent"]
+    expected = initial_snapshot["children_by_parent"]
     for index, item in enumerate(plan):
-        expected = simulate_move_batch(initial_snapshot["children_by_parent"], moves[: index + 1])["children_by_parent"]
-        before = simulate_move_batch(initial_snapshot["children_by_parent"], moves[:index])["children_by_parent"]
+        before = expected
+        expected = simulate_move_batch(before, [moves[index]])["children_by_parent"]
         try:
             if _activity_snapshot(reader, workspace_id)["active_count"]:
                 raise UnsafeWriteOperationError("Workspace activity changed before the structural setter was sent.")
@@ -767,16 +768,15 @@ def _build_plan(
     initial_tree = snapshot["children_by_parent"]
     nodes = snapshot["nodes"]
     plan: list[dict[str, Any]] = []
-    for move_index, move in enumerate(moves):
+    step_tree = initial_tree
+    for move in moves:
         source_parent = move["source_parent_id"]
         destination_parent = move["destination_parent_id"]
         source_osc_id = nodes[move["cue_id"]]["uniqueID"]
         destination_osc_id = nodes[destination_parent]["uniqueID"]
         entry = dict(move)
-        entry["original_index"] = initial_tree[source_parent].index(move["cue_id"])
-        if source_parent == "__root__":
-            before = simulate_move_batch(initial_tree, moves[:move_index])["children_by_parent"]
-            entry["original_index"] = before[source_parent].index(move["cue_id"])
+        source_tree = step_tree if source_parent == "__root__" else initial_tree
+        entry["original_index"] = source_tree[source_parent].index(move["cue_id"])
         entry["original_neighbors"] = _neighbors(initial_tree[source_parent], move["cue_id"])
         entry["source_parent_fingerprint"] = _fingerprint(initial_tree[source_parent])
         if move["cue_id"] in initial_tree:
@@ -788,7 +788,7 @@ def _build_plan(
         entry["destination_health"] = _health_snapshot(nodes[destination_parent])
         entry["activity_snapshot"] = activity or {"active_count": 0, "active_cue_ids": []}
         if move["kind"] == "linear":
-            step_tree = simulate_move_batch(initial_tree, moves[: move_index + 1])["children_by_parent"]
+            step_tree = simulate_move_batch(step_tree, [move])["children_by_parent"]
             entry["destination_index"] = step_tree[destination_parent].index(move["cue_id"])
             entry["destination_fingerprint"] = _fingerprint(step_tree[destination_parent])
             entry["final_neighbors"] = _neighbors(step_tree[destination_parent], move["cue_id"])

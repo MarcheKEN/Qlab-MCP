@@ -4620,7 +4620,8 @@ class QLabReaderTests(unittest.TestCase):
                     return SimpleNamespace(data=["child-1", "child-2"], status="ok")
                 if address.endswith("/valuesForKeys"):
                     cue_id = address.split("/")[-2]
-                    keys = args[1] if len(args) > 1 else []
+                    keys = json.loads(args[0])
+                    assert {"uniqueID", "type"}.issubset(keys)
                     payload = {key: None for key in keys}
                     payload["uniqueID"] = cue_id
                     payload["type"] = "Group" if cue_id == group_id else "Cue List"
@@ -4633,6 +4634,7 @@ class QLabReaderTests(unittest.TestCase):
         self.assertEqual(result["query_completeness"], "partial")
         self.assertEqual(result["query_completeness_reasons"], ["id_only_unscanned"])
         self.assertEqual(result["id_only_unscanned_count"], 2)
+        self.assertEqual([cue["uniqueID"] for cue in result["cues"]], [group_id])
         self.assertEqual(result["scanned_count"], 2)
         self.assertEqual(result["total_cue_ids"], 2)
         self.assertEqual(len(result["omitted_branches"]), 1)

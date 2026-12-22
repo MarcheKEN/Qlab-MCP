@@ -320,7 +320,7 @@ def _bounded_cue_refs_from_shallow(
             include_children=False,
             cacheable=cacheable,
             tcp_fallback_on_timeout=True,
-        )["cue_lists"] or []
+        )["cue_lists"]
     except Exception as exc:
         return {
             "refs": [],

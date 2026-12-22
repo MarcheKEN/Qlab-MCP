@@ -70,6 +70,16 @@ def test_root_read_failure_is_an_error_in_public_response():
     assert result["query_completeness"] == "failed"
 
 
+@pytest.mark.parametrize("roots", [None, {}, "", False, []])
+def test_only_a_valid_empty_root_list_is_a_complete_empty_query(roots):
+    reader = Reader(None)
+    reader.get_cue_lists = lambda *_a, **_kw: {"cue_lists": roots}
+    result = query_success_payload(reader.query_cues("ws-1", "type", "Video"))
+    assert result["ok"] is isinstance(roots, list)
+    assert result["query_completeness"] == ("complete" if isinstance(roots, list) else "failed")
+    assert result["scanned_count"] == 0
+
+
 def test_query_reports_branch_metadata_failure_even_with_empty_id_fallback():
     result = Reader("empty_fallback").query_cues("ws-1", "type", "Video")
 

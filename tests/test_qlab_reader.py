@@ -4619,11 +4619,11 @@ class QLabReaderTests(unittest.TestCase):
                 if address == f"/workspace/ws-1/cue/{group_id}/children/uniqueIDs/shallow":
                     return SimpleNamespace(data=["child-1", "child-2"], status="ok")
                 if address.endswith("/valuesForKeys"):
-                    cue_id = args[0] if args else None
+                    cue_id = address.split("/")[-2]
                     keys = args[1] if len(args) > 1 else []
                     payload = {key: None for key in keys}
                     payload["uniqueID"] = cue_id
-                    payload["type"] = "Group"
+                    payload["type"] = "Group" if cue_id == group_id else "Cue List"
                     return SimpleNamespace(data=payload, status="ok")
                 raise AssertionError(f"Unexpected request: {address}")
 

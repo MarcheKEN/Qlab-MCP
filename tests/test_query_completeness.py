@@ -106,3 +106,68 @@ def test_result_limit_does_not_make_search_incomplete():
     assert result["truncation_reasons"] == ["max_results"]
     assert result["matched_count"] == 2
     assert result["returned_count"] == 1
+
+
+@pytest.mark.parametrize("issue", ["duplicate", "missing_type", "wrong_id", "missing_id", "missing_name"])
+def test_incomplete_or_inconsistent_query_data_is_partial(issue):
+    reader = Reader(None)
+    child = {"uniqueID": "cue-1", "type": "Video"}
+    children = [child]
+    if issue == "duplicate":
+        children.append(dict(child, uniqueID="CUE-1"))
+    if issue == "missing_type":
+        child.pop("type")
+    reader.get_cue_children = lambda *a, **kw: {"children": children}
+
+    def values(ws, uid, keys, **kw):
+        fields = {"uniqueID": uid, "name": "", "type": "Video"}
+        if uid == "cue-1":
+            if issue == "wrong_id":
+                fields["uniqueID"] = "another"
+            if issue == "missing_id":
+                del fields["uniqueID"]
+            if issue == "missing_name":
+                del fields["name"]
+        return {"values": fields}
+
+    reader.read_cue_values = values
+    result = reader.query_cues("ws", "name_empty", True)
+    assert result["query_completeness"] == "partial"
+    assert [row["uniqueID"] for row in result["cues"]] == (
+        ["list-1", "cue-1"] if issue == "duplicate" else ["list-1"]
+    )
+
+
+def test_known_list_excludes_unrelated_property_reads_but_counts_all_refs():
+    reader = Reader(None)
+    reader.get_cue_lists = lambda *a, **kw: {"cue_lists": [
+        {"uniqueID": uid, "type": "Cue List"} for uid in ("a", "b")
+    ]}
+    reader.get_cue_children = lambda ws, uid, **kw: {"children": [{"uniqueID": uid + "1", "type": "Video"}]}
+    calls = []
+
+    def values(ws, uid, keys, **kw):
+        calls.append(uid)
+        return {"values": {"uniqueID": uid, "type": "Video" if uid.endswith("1") else "Cue List"}}
+
+    reader.read_cue_values = values
+    result = reader.query_cues("ws", "type", "Video", [{"filter": "cue_list_id", "value": "A"}])
+    assert calls == ["a", "a1"]
+    assert result["scanned_count"] == 4 and result["matched_count"] == 1
+    assert result["cues"][0]["uniqueID"] == "a1"
+
+
+def test_parent_filter_keeps_root_fallback_and_skips_unrelated_children():
+    reader = Reader(None)
+    calls = []
+
+    def values(ws, uid, keys, **kw):
+        calls.append(uid)
+        assert uid == "list-1"
+        return {"values": {"uniqueID": uid, "parent": "root", "type": "Cue List"}}
+
+    reader.read_cue_values = values
+    result = reader.query_cues("ws", "parent_id", "root")
+    assert set(calls) == {"list-1"}
+    assert result["scanned_count"] == 2 and result["matched_count"] == 1
+    assert result["query_completeness"] == "complete"

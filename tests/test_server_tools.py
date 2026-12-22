@@ -1115,6 +1115,13 @@ def test_fastmcp_json_points_to_stdio_server_without_write_env() -> None:
     assert "QLAB_WRITE_DRY_RUN_DEFAULT" not in deployment_env
 
 
+def test_local_entrypoint_skips_fastmcp_update_banner(monkeypatch) -> None:
+    banners = []
+    monkeypatch.setattr(mcp, "run", lambda **kwargs: banners.append(kwargs.get("show_banner")))
+    server_module.main()
+    assert banners == [False]
+
+
 def test_fastmcp_initialization_reports_project_version_and_universal_guidance() -> None:
     async def initialize():
         async with Client(mcp) as client:

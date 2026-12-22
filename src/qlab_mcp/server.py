@@ -3328,7 +3328,8 @@ def qlab_delete_cues(
 
 
 def main() -> None:
-    mcp.run()
+    # FastMCP's startup banner checks PyPI even for local stdio sessions.
+    mcp.run(show_banner=False)
 
 
 if __name__ == "__main__":

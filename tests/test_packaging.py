@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 import os
 import subprocess
+import sys
 import tarfile
 import tomllib
 from zipfile import ZipFile
@@ -55,6 +56,29 @@ def test_build_artifacts_contain_only_release_files(tmp_path: Path) -> None:
         assert "License-Expression: MIT\n" in metadata
         for notice in ("LICENSE", "NOTICE"):
             assert archive.read(f"{dist_info}licenses/{notice}") == (ROOT / notice).read_bytes()
+
+    installed = tmp_path / "installed"
+    subprocess.run(
+        ["uv", "pip", "install", "--no-index", "--no-deps", "--target", str(installed), str(wheel)],
+        check=True, capture_output=True, text=True,
+    )
+    subprocess.run(
+        [sys.executable, "-I", "-c", """
+import json
+from pathlib import Path
+import sys
+sys.path.insert(0, sys.argv[1])
+from qlab_mcp.write import video_fx
+from qlab_mcp import saved_cue_settings
+root = Path(sys.argv[1]).resolve()
+assert root in Path(video_fx.__file__).resolve().parents
+assert root in Path(saved_cue_settings.__file__).resolve().parents
+assert video_fx.CATALOGUE
+templates = Path(saved_cue_settings.__file__).parent / 'write' / 'saved_video_fx_templates.json'
+assert json.loads(templates.read_text())['templates']
+""", str(installed)],
+        cwd=tmp_path, check=True, capture_output=True, text=True,
+    )
 
     sdist = output / f"{dist}.tar.gz"
     with tarfile.open(sdist, "r:gz") as archive:

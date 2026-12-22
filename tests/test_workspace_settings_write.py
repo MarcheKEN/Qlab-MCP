@@ -182,7 +182,8 @@ class _SettingsFakeReader(WorkspaceSettingsWriteMixin):
         from types import SimpleNamespace
 
         self.client = SimpleNamespace(config=SimpleNamespace(write_dry_run_default=True))
-        self._read_cache = SimpleNamespace(clear=lambda: None)
+        self.invalidations = []
+        self._read_cache = SimpleNamespace(invalidate_workspace=lambda client, ws: self.invalidations.append(ws))
         self.value: int | float = 0.2
         self.timeout_setter = timeout_setter
         self.running = running or []
@@ -322,6 +323,7 @@ def test_workspace_settings_real_write_attempts_one_setter_and_reads_back(monkey
     readback_calls = [address for address, args in reader.calls if not args]
     assert result.status == "updated"
     assert setter_calls == [(expected_address, (0.4,))]
+    assert reader.invalidations == [WORKSPACE_ID]
     assert readback_calls and all(address == expected_address for address in readback_calls)
     assert result.readback == pytest.approx(0.4)
 

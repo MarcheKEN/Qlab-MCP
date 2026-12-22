@@ -15,6 +15,7 @@ from ..models import (
     WorkspaceSettingsEditResult,
 )
 from ..osc.addressing import _workspace_address
+from ..runtime.read_cache import invalidate_workspace_reads
 from ..write.safety import check_write_readiness, ensure_write_ready, resolve_dry_run
 from ..write.timeouts import setter_reply_timeout
 from ..write.tokens import decode_confirm_token, encode_confirm_token
@@ -294,13 +295,13 @@ class ObjectSettingsWriteMixin:
         except Exception as exc:
             setter_error = str(exc)
             executed[0]["status"] = "error_pending_verification"
-        if hasattr(self, "_read_cache"):
-            self._read_cache.clear()
         try:
             observed = read()
         except Exception as exc:
             return result("verification_inconclusive", executed=executed,
                           error=f"Fresh readback unavailable: {exc}; setter: {setter_error}", retry_unsafe=True)
+        finally:
+            invalidate_workspace_reads(self, workspace)
         if _same(observed, wanted, kind, floor):
             return result("updated_with_confirmed_timeouts" if timeout else "updated", readback=observed,
                           executed=executed, retry_unsafe=timeout)
@@ -500,13 +501,13 @@ class ObjectSettingsWriteMixin:
             except Exception as exc:
                 setter_error = str(exc)
                 item["status"] = "error_pending_verification"
-            if hasattr(self, "_read_cache"):
-                self._read_cache.clear()
             try:
                 observed = read(entry)
             except Exception as exc:
                 return result("verification_inconclusive", retry_unsafe=True,
                               error=f"Fresh readback unavailable: {exc}; setter: {setter_error}")
+            finally:
+                invalidate_workspace_reads(self, workspace)
             readbacks.append({"operation": entry["kind"], "address": entry["address"], "value": observed})
             if not _same(observed, entry["wanted"], entry["kind"], entry.get("floor")):
                 item["status"] = "verification_failed"

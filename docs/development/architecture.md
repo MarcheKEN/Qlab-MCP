@@ -102,8 +102,9 @@ content. Generic `full_sensitive` and `exhaustive` responses have separate
 Text details include visible text in safe mode.
 The family cue editor invalidates safe reads for the affected endpoint and
 workspace after a batch that may have sent a setter, including partial failure.
-Move and Delete invalidate after mutation attempts. Creation also invalidates
-between steps. An older in-flight owner may finish its call but cannot
+Move, Delete, root creation and scoped OSC settings invalidate after each
+attempt's readback or failure. Cue creation also invalidates before reading
+the new cue. Archive replacement retains its broader lifecycle invalidation. An older in-flight owner may finish its call but cannot
 repopulate the invalidated entry. A waiting reader can receive a cancellation.
 Verification reads bypass the cache. External changes may still be cached
 until the TTL expires.

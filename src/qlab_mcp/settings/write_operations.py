@@ -13,6 +13,7 @@ from typing import Any
 from ..errors import OscPreparationError, OscTimeoutError, QLabReplyError
 from ..models import WorkspaceSettingsEditRequest, WorkspaceSettingsEditResult
 from ..osc.addressing import _workspace_address
+from ..runtime.read_cache import invalidate_workspace_reads
 from ..write.comparison import SETTINGS_NUMERIC_MATCH_REL_TOLERANCE, numeric_values_match
 from ..write.safety import check_write_readiness, ensure_write_ready, resolve_dry_run
 from ..write.timeouts import AFTER_READ_RETRY_DELAYS, setter_reply_timeout
@@ -334,22 +335,23 @@ class WorkspaceSettingsWriteMixin:
             setter_error = str(exc)
             executed[0].update(status="error_pending_verification", error=setter_error)
 
-        if hasattr(self, "_read_cache"):
-            self._read_cache.clear()
-        readback: int | float | None = None
-        readback_error: str | None = None
-        for attempt in range(len(AFTER_READ_RETRY_DELAYS) + 1):
-            try:
-                readback = self._read_settings_number(workspace, spec)
-                if (
-                    numeric_values_match(readback, value, rel_tol=SETTINGS_NUMERIC_MATCH_REL_TOLERANCE)
-                    or attempt == len(AFTER_READ_RETRY_DELAYS)
-                ):
+        try:
+            readback: int | float | None = None
+            readback_error: str | None = None
+            for attempt in range(len(AFTER_READ_RETRY_DELAYS) + 1):
+                try:
+                    readback = self._read_settings_number(workspace, spec)
+                    if (
+                        numeric_values_match(readback, value, rel_tol=SETTINGS_NUMERIC_MATCH_REL_TOLERANCE)
+                        or attempt == len(AFTER_READ_RETRY_DELAYS)
+                    ):
+                        break
+                except Exception as exc:
+                    readback_error = str(exc)
                     break
-            except Exception as exc:
-                readback_error = str(exc)
-                break
-            time.sleep(AFTER_READ_RETRY_DELAYS[attempt])
+                time.sleep(AFTER_READ_RETRY_DELAYS[attempt])
+        finally:
+            invalidate_workspace_reads(self, workspace)
         if readback_error is not None:
             return self._settings_result(
                 request, workspace, False, baseline, None, planned, executed, readiness=readiness,

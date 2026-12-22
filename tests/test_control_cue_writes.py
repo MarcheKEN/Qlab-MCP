@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from qlab_mcp.config import QLabConfig
 from qlab_mcp.errors import OscPreparationError, OscTimeoutError
 from qlab_mcp.models import UpdateCuesResult
+from qlab_mcp.qlab import QLabReader
 from qlab_mcp.write import control as writes
 
 WS, START, WAIT, MEMO, TARGET, LIST = [str(UUID(int=n)).upper() for n in range(1, 7)]
@@ -182,6 +183,56 @@ def test_preparation_timeout_and_stop(reader, failure, expected):
     else:
         assert not result["ok"] and len(reader.setters) == expected
         assert result["results"][1]["status"] == "planned"
+
+
+@pytest.fixture
+def uncached(monkeypatch):
+    class Client:
+        config = QLabConfig(enable_write=True, passcode="test", cache_ttl=0)
+        calls = []
+        cues = Reader()
+        replace_after = None
+
+        def request(self, address, *args, **kwargs):
+            self.calls.append(address)
+            if address == "/workspaces":
+                changed = self.calls.count(f"/workspace/{WS}/showMode") == self.replace_after
+                data = [{"uniqueID": LIST, "displayName": WS} if changed else {"uniqueID": WS, "displayName": "Demo"}]
+            elif address.endswith("/connect"):
+                data = "ok:view|edit"
+            elif address.endswith("/showMode"):
+                data = False
+            else:
+                return self.cues._request(address, *args, **kwargs)
+            return SimpleNamespace(status="ok", data=data)
+
+    reader = QLabReader(Client())
+    monkeypatch.setattr(reader, "get_running_cues", reader.client.cues.get_running_cues)
+    monkeypatch.setattr(reader, "read_cue_values", reader.client.cues.read_cue_values)
+    return reader
+
+
+def test_uncached_edit_resolves_once_per_readiness_check(uncached):
+    result = execute(uncached, [request(WAIT, name="new")])
+    assert result["ok"] and len(uncached.client.cues.setters) == 1
+    checks = [address for address in uncached.client.calls if "/cue_id/" not in address]
+    # Preview, execution preflight, confirmation and immediately before the setter.
+    assert checks == ["/workspaces", f"/workspace/{WS}/connect", f"/workspace/{WS}/showMode"] * 4
+
+
+def test_readiness_diagnostic_still_resolves_display_name(uncached):
+    readiness = uncached.check_write_readiness("Demo")
+    assert readiness["ok"] and readiness["workspace_id"] == WS
+
+
+@pytest.mark.parametrize("after", [0, 1, 2, 3])
+def test_uncached_edit_rejects_display_name_in_place_of_uuid(uncached, after):
+    uncached.client.replace_after = after
+    items = [request(WAIT, name="new")]
+    result = execute(uncached, items) if after else writes.edit_control_cues(uncached, WS, items, True)
+    assert not result["ok"] and not uncached.client.cues.setters
+    assert uncached.client.calls[-1] == "/workspaces"
+    assert f"/workspace/{LIST}/connect" not in uncached.client.calls
 
 
 def test_activity_and_readiness(reader, monkeypatch):

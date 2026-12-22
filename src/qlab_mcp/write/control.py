@@ -540,10 +540,7 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
                 "warnings": ["Sequential, non-atomic edits; no automatic rollback or setter retry."], "message": status}
 
     try:
-        resolved = reader._resolve_workspace_id_strict(ws)
-        if str(resolved).upper() != ws:
-            raise ValueError("Workspace identity mismatch.")
-        readiness = check_write_readiness(reader, ws)
+        readiness = check_write_readiness(reader, ws, "id_only")
         if not readiness.get("ok"):
             raise ValueError(readiness.get("message", "Edit access required."))
         if _activity_snapshot(reader, ws)["active_count"]:
@@ -604,7 +601,7 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
         return finish("dry_run")
     try:
         tokens = _batch_confirmations(items, bindings)
-        ensure_write_ready(reader, ws)
+        ensure_write_ready(reader, ws, "id_only")
         if _activity_snapshot(reader, ws)["active_count"]:
             raise ValueError("Workspace activity changed before mutation.")
         phase_limits = {}
@@ -628,7 +625,7 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
             try:
                 if time.monotonic() >= deadline:
                     raise ValueError("Batch time budget exhausted; pending setters were not sent.")
-                ensure_write_ready(reader, ws)
+                ensure_write_ready(reader, ws, "id_only")
                 fresh = _read(reader, ws, result["cue_id"], ["uniqueID", "type", key], _family, result["properties"])
                 expected = result["before"][key]
                 if result["after"]:

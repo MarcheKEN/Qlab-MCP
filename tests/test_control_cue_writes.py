@@ -416,3 +416,14 @@ def test_number_collision_identifies_the_affected_row(reader, monkeypatch):
     assert not result["ok"] and not first["errors"] and second["errors"]
     assert all("confirm_token" not in op for row in result["results"] for op in row["planned_operations"])
     assert not reader.setters
+
+
+def test_renumber_uses_canonical_tree_keys_and_preserves_osc_uuid(reader):
+    uid = "ABCD1234-5555-4444-BBBB-00000000CAFE"
+    reader.values[uid] = dict(reader.values[MEMO], uniqueID=uid, number="old")
+    reader.get_cue_lists = lambda *_a, **_kw: {"cue_lists": [reader.values[LIST]]}
+    reader.get_cue_children = lambda *_a, **_kw: {"children": [reader.values[uid]]}
+
+    result = execute(reader, [request(uid, number="new")])
+    assert result["ok"] and reader.setters == [(uid, "number", ("new",))]
+    assert writes.edit_control_cues(reader, WS, [request(uid, number="new")], True)["ok"]

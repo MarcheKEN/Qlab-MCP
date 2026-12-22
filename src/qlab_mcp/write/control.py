@@ -450,14 +450,14 @@ def _numbers_available(reader: Any, ws: str, results: list[dict[str, Any]], *, d
             if not str(node.get("type") or "").strip() or not isinstance(node.get("number"), str):
                 raise ValueError("Incomplete cue tree: missing cue type or number.")
             owner = requested.get(node["number"])
-            if owner and uid != owner["cue_id"]:
+            if owner and uid != owner["cue_id"].casefold():
                 occupied.add(owner["cue_id"])
     except Exception as exc:
         for row in requested.values():
             row.update(status=status, errors={"preflight": str(exc)})
         return False
     for row in requested.values():
-        if row["cue_id"] in occupied or row["cue_id"] not in nodes:
+        if row["cue_id"] in occupied or row["cue_id"].casefold() not in nodes:
             row.update(status=status, errors={"preflight": "Cue number is unavailable or already assigned."})
     return not any(row["errors"] for row in requested.values())
 

@@ -19,6 +19,7 @@ from .moves import (
     _read_snapshot,
     _uuid_key,
 )
+from ..runtime.read_cache import invalidate_workspace_reads
 from .safety import ensure_write_ready, resolve_dry_run
 from .tokens import decode_confirm_token, encode_confirm_token
 
@@ -402,6 +403,8 @@ def _execute_delete_batch(
                 delete_container=delete_container,
                 preserved_container_id=preserved_container_id,
             )
+        finally:
+            invalidate_workspace_reads(reader, workspace_id)
 
         if reply_status != "ok" and reply_status != "timeout_pending_readback":
             return _failure(

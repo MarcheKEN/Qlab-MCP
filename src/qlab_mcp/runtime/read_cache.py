@@ -122,6 +122,12 @@ def shared_read_cache() -> ReadCache:
     return _SHARED_CACHE
 
 
+def invalidate_workspace_reads(reader: Any, workspace_id: str) -> None:
+    cache = getattr(reader, "_read_cache", None)
+    if cache is not None:
+        cache.invalidate_workspace(reader.client, workspace_id)
+
+
 def cache_profile_is_safe(profile: str | None) -> bool:
     if profile is None:
         return True

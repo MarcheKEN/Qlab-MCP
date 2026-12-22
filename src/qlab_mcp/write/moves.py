@@ -14,6 +14,7 @@ from uuid import UUID
 
 from ..cues.refs import CONTAINER_CUE_TYPES
 from ..errors import OscTimeoutError, QLabReplyError, UnsafeWriteOperationError
+from ..runtime.read_cache import invalidate_workspace_reads
 from .safety import ensure_write_ready, resolve_dry_run
 
 
@@ -344,6 +345,9 @@ def _execute_linear_batch(
                 attempted=attempted, uncertain=not isinstance(exc, QLabReplyError),
                 status="partial_failed" if isinstance(exc, QLabReplyError) else "verification_inconclusive",
             )
+        finally:
+            if attempted:
+                invalidate_workspace_reads(reader, workspace_id)
 
         expected_children = expected[item["destination_parent_id"]]
         expected_index = expected_children.index(item["cue_id"])

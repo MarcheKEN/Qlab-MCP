@@ -594,11 +594,14 @@ def test_move_cues_skips_verified_noop_before_executing_next_move(monkeypatch: p
 
     reader.client.request = request
     monkeypatch.setattr("qlab_mcp.write.moves.ensure_write_ready", lambda *_: reader.workspace_id)
+    invalidations = []
+    reader._read_cache = SimpleNamespace(invalidate_workspace=lambda client, ws: invalidations.append(ws))
     moves = [{"cue_id": cid, "position": "first"} for cid in (reader.first_id, reader.second_id)]
     plan = move_cues(reader, reader.workspace_id, moves, dry_run=True)
     result = move_cues(reader, reader.workspace_id, moves, dry_run=False, confirm_token=plan["confirm_token"])
     assert result["ok"] and result["moved_count"] == 2
     assert sent == [reader.second_id]
+    assert invalidations == [reader.workspace_id]
     assert result["results"][0]["reply_status"] == "skipped_no_op"
 
 

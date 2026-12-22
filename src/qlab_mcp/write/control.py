@@ -18,6 +18,7 @@ from ..models import CanonicalWorkspaceUUID
 from ..cues.lists import _inventory
 from ..osc.addressing import _workspace_address
 from .registry import CONTROL_EDIT_TYPES, normalize_update_request
+from ..runtime.read_cache import invalidate_workspace_reads
 from .safety import check_write_readiness, ensure_write_ready, resolve_dry_run
 from .timeouts import setter_reply_timeout, UPDATE_REAL_WRITE_SOFT_BUDGET_SECONDS
 from .tokens import decode_confirm_token, encode_confirm_token
@@ -459,9 +460,8 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
     bindings = []
 
     def finish(status):
-        cache = getattr(reader, "_read_cache", None)
-        if cache is not None and any(row["executed_operations"] for row in results):
-            cache.invalidate_workspace(reader.client, ws)
+        if any(row["executed_operations"] for row in results):
+            invalidate_workspace_reads(reader, ws)
         updated = sum(x["status"] in {"updated", "updated_with_confirmed_timeouts"} for x in results)
         success = status in {"dry_run", "updated", "updated_with_confirmed_timeouts"}
         return {"ok": success, "status": status, "workspace_id": ws, "dry_run": dry,

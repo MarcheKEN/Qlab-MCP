@@ -603,6 +603,8 @@ def test_delete_cues_stops_after_first_failure(monkeypatch: pytest.MonkeyPatch) 
 
     reader = DeleteReader()
     reader.fail_on = SECOND_ID
+    invalidations = []
+    reader._read_cache = SimpleNamespace(invalidate_workspace=lambda client, ws: invalidations.append(ws))
     monkeypatch.setattr(deletes, "ensure_write_ready", lambda *_: WORKSPACE_ID)
     planned = deletes.delete_cues(reader, WORKSPACE_ID, [FIRST_ID, SECOND_ID, THIRD_ID], dry_run=True)
 
@@ -622,6 +624,7 @@ def test_delete_cues_stops_after_first_failure(monkeypatch: pytest.MonkeyPatch) 
     ]
     assert THIRD_ID in reader.nodes
     assert FIRST_ID not in reader.nodes
+    assert invalidations == [WORKSPACE_ID, WORKSPACE_ID]
 
 
 def test_delete_cues_accepts_timeout_only_when_fresh_readback_confirms_absence(

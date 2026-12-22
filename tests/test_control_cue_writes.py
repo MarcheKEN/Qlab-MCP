@@ -427,3 +427,47 @@ def test_renumber_uses_canonical_tree_keys_and_preserves_osc_uuid(reader):
     result = execute(reader, [request(uid, number="new")])
     assert result["ok"] and reader.setters == [(uid, "number", ("new",))]
     assert writes.edit_control_cues(reader, WS, [request(uid, number="new")], True)["ok"]
+
+
+def test_concurrent_confirmations_reserve_the_whole_batch_once(reader, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    items = [request(name="old"), request(WAIT, name="old")]
+    plan = writes.edit_control_cues(reader, WS, items, True)
+    for item, result in zip(items, plan["results"], strict=True):
+        item["confirm_gates"] = [op["confirm_token"] for op in result["planned_operations"]]
+    ready = Barrier(2, timeout=5)
+    original = writes._preflight
+
+    def synchronized_preflight(*args, **kwargs):
+        result = original(*args, **kwargs)
+        if str(args[2].cue_id) == WAIT:
+            ready.wait()
+        return result
+
+    monkeypatch.setattr(writes, "_preflight", synchronized_preflight)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(writes.edit_control_cues, reader, WS, items, False) for _ in range(2)]
+        results = [future.result(timeout=10) for future in futures]
+
+    assert sorted(result["ok"] for result in results) == [False, True]
+    failure = next(result for result in results if not result["ok"])
+    assert "already reserved" in failure["results"][0]["errors"]["confirmation"]
+    assert [uid for uid, _, _ in reader.setters] == [START, WAIT]
+
+
+def test_expiry_during_final_recheck_rejects_all_setters(reader, monkeypatch):
+    from types import SimpleNamespace
+
+    clock = SimpleNamespace(monotonic=writes.time.monotonic, time=lambda: 100)
+    monkeypatch.setattr(writes, "time", clock)
+    items = [request(name="first"), request(WAIT, name="second")]
+    plan = writes.edit_control_cues(reader, WS, items, True)
+    for item, result in zip(items, plan["results"], strict=True):
+        item["confirm_gates"] = [op["confirm_token"] for op in result["planned_operations"]]
+    monkeypatch.setattr(writes, "ensure_write_ready", lambda *_: setattr(clock, "time", lambda: 100 + writes._TTL))
+
+    result = writes.edit_control_cues(reader, WS, items, False)
+    assert not result["ok"] and "expired" in result["results"][0]["errors"]["confirmation"]
+    assert not reader.setters

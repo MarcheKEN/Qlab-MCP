@@ -471,13 +471,49 @@ def _numbers_available(reader: Any, ws: str, results: list[dict[str, Any]], *, d
     return not any(row["errors"] for row in requested.values())
 
 
+def _batch_confirmations(items, bindings: list[dict[str, Any]]) -> dict[str, int]:
+    tokens: dict[str, int] = {}
+    for item, binding in zip(items, bindings, strict=True):
+        properties = set()
+        for token in item.confirm_gates:
+            payload, error = decode_confirm_token(token, "controlCue", 1, _SECRET)
+            if error or not payload or type(payload.get("expires_at")) is not int or payload["expires_at"] <= int(time.time()):
+                raise ValueError("Confirmation invalid or expired; run a new dry run.")
+            key = payload.get("property")
+            if any(payload.get(k) != v for k, v in binding.items()) or key in properties:
+                raise ValueError("Confirmation baseline, property or dependencies changed.")
+            properties.add(key)
+            tokens[token] = payload["expires_at"]
+        if properties != set(binding["properties"]):
+            raise ValueError("Provide exactly one confirmation for every planned setter.")
+    return tokens
+
+
+def _reserve_confirmations(tokens: dict[str, int]) -> None:
+    with _LOCK:
+        now = int(time.time())
+        for token in list(_CONSUMED):
+            if _CONSUMED[token] <= now:
+                del _CONSUMED[token]
+        if any(token in _CONSUMED or expiry <= now for token, expiry in tokens.items()):
+            raise ValueError("Confirmation expired or already reserved; run a new dry run.")
+        _CONSUMED.update(tokens)
+
+
 def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="control"):
     deadline = time.monotonic() + UPDATE_REAL_WRITE_SOFT_BUDGET_SECONDS
     spec = _FAMILIES[_family]
     input_model, profile, tool = spec.input_model, spec.profile, spec.tool
     remaining_family = spec.adapter == "remaining"
     visual_family = spec.adapter == "visual"
-    items = [input_model.model_validate(x.model_dump(by_alias=True, exclude_unset=True) if isinstance(x, BaseModel) else x) for x in updates]
+    items = [
+        input_model.model_validate(x.model_dump(by_alias=True, exclude_unset=True) if isinstance(x, BaseModel) else x)
+        for x in updates
+    ]
+    if remaining_family:
+        from .remaining import normalize_item
+        for item in items:
+            normalize_item(item, _family)  # Reject conflicting aliases before any OSC.
     ids = [str(x.cue_id).upper() for x in items]
     if not 1 <= len(items) <= 50 or len(set(ids)) != len(ids):
         raise ValueError("updates requires 1–50 distinct cue UUIDs.")
@@ -566,20 +602,8 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
                 }
                 plan["confirm_token"] = encode_confirm_token("controlCue", 1, payload, _SECRET)
         return finish("dry_run")
-    tokens = []
     try:
-        for item, result, binding in zip(items, results, bindings, strict=True):
-            payloads = {}
-            for token in item.confirm_gates:
-                payload, error = decode_confirm_token(token, "controlCue", 1, _SECRET)
-                if error or not payload or type(payload.get("expires_at")) is not int or payload["expires_at"] <= int(time.time()):
-                    raise ValueError("Confirmation invalid or expired; run a new dry run.")
-                if any(payload.get(k) != v for k, v in binding.items()) or payload.get("property") in payloads:
-                    raise ValueError("Confirmation baseline, property or dependencies changed.")
-                payloads[payload.get("property")] = (token, payload)
-            if set(payloads) != set(result["properties"]):
-                raise ValueError("Provide exactly one confirmation for every planned setter.")
-            tokens.extend(payloads.values())
+        tokens = _batch_confirmations(items, bindings)
         ensure_write_ready(reader, ws)
         if _activity_snapshot(reader, ws)["active_count"]:
             raise ValueError("Workspace activity changed before mutation.")
@@ -590,17 +614,11 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
                 raise ValueError("Fresh baseline or target dependencies changed; run a new dry run.")
         if not _numbers_available(reader, ws, results, dry=dry):
             return finish("preflight_failed")
-        with _LOCK:
-            now = int(time.time())
-            for token in list(_CONSUMED):
-                if _CONSUMED[token] <= now:
-                    del _CONSUMED[token]
-            if any(token in _CONSUMED or payload["expires_at"] <= now for token, payload in tokens):
-                raise ValueError("Confirmation expired or already reserved; run a new dry run.")
-            _CONSUMED.update({token: payload["expires_at"] for token, payload in tokens})
+        _reserve_confirmations(tokens)
     except Exception as exc:
         results[0].update(status="preflight_failed", errors={"confirmation": str(exc)})
         return finish("preflight_failed")
+    setter_count = sum(len(row["operations"]) for row in results)
     for result, binding in zip(results, bindings, strict=True):
         confirmed_timeout = False
         for plan in result["planned_operations"]:
@@ -680,7 +698,7 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
                             expected=expected, **context, timeout=min(reader.client.config.timeout, max(0.01, deadline - time.monotonic())))
                     else:
                         reader._request(plan["address"], *plan["args"], workspace_id=ws,
-                                    request_timeout=min(max(0.01, deadline - time.monotonic()), setter_reply_timeout(reader, sum(len(x["operations"]) for x in results))),
+                                    request_timeout=min(max(0.01, deadline - time.monotonic()), setter_reply_timeout(reader, setter_count)),
                                     ensure_always_reply=True, allow_empty_data=True)
                 except (OscPreparationError, control_applescript.AppleScriptPreparationError):
                     attempted = False

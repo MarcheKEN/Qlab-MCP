@@ -743,3 +743,18 @@ def test_fade_mode_cannot_activate_incompatible_dormant_target(reader):
     result = remaining.edit_remaining_cues(reader, WS, [{'cue_id': START,
         'properties': {'targetMode': 0}}], True, family='fade')
     assert not result['ok'] and not reader.setters
+
+
+def test_batch_validates_once_per_input_and_rechecks_modified_models(reader, monkeypatch):
+    from unittest.mock import patch
+
+    model = remaining.AudioCueEditInput
+    good = model.model_validate({"cue_id": START, "properties": {"name": "New"}})
+    with patch.object(model, "model_validate", wraps=model.model_validate) as validate:
+        result = remaining.edit_remaining_cues(reader, WS, [good], True, family="audio")
+        assert result["ok"] and validate.call_count == 1
+    good.properties.name = None
+    monkeypatch.setattr(reader, "_resolve_workspace_id_strict", lambda *_: pytest.fail("unexpected OSC"))
+    with pytest.raises(ValueError):
+        remaining.edit_remaining_cues(reader, WS, [good], True, family="audio")
+    assert not reader.setters

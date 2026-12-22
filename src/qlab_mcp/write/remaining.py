@@ -441,12 +441,9 @@ def normalize_item(item, family):
 
 
 def edit_remaining_cues(reader, workspace_id, updates, dry_run=None, *, family):
-    model = FAMILIES[family]
-    items = [model.model_validate(item.model_dump(by_alias=True, exclude_unset=True)
-                                  if isinstance(item, BaseModel) else item) for item in updates]
-    for item in items:
-        normalize_item(item, family)  # reject conflicting aliases before any OSC
-    return control.edit_control_cues(reader, workspace_id, items, dry_run, _family=family)
+    if family not in FAMILIES:
+        raise KeyError(family)
+    return control.edit_control_cues(reader, workspace_id, updates, dry_run, _family=family)
 
 
 def _raw(reader, ws, route):

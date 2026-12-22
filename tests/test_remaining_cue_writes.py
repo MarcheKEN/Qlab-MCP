@@ -17,12 +17,23 @@ class Reader:
 
 @pytest.mark.parametrize("family", remaining.FAMILIES)
 def test_adapter_uses_exact_family_and_preserves_confirmations(monkeypatch, family):
-    calls = []
-    monkeypatch.setattr(remaining.control, "edit_control_cues", lambda reader, ws, items, dry_run, _family: calls.append((ws, items, dry_run, _family)))
-    remaining.edit_remaining_cues(Reader(), WS, [{"cue_id": CUE, "properties": {"name": "new"}, "confirm_gates": ["fresh-token"]}], True, family=family)
-    ws, items, dry_run, selected = calls[0]
-    assert (ws, dry_run, selected) == (WS, True, family)
-    assert items[0].properties.name == "new" and items[0].confirm_gates == ["fresh-token"]
+    reader = Reader()
+    monkeypatch.setattr(reader, "_resolve_workspace_id_strict", lambda ws: ws, raising=False)
+    monkeypatch.setattr(remaining.control, "check_write_readiness", lambda *_: {"ok": True})
+    monkeypatch.setattr(remaining.control, "_activity_snapshot", lambda *_: {"active_count": 0})
+
+    def capture(_reader, ws, item, selected, **kwargs):
+        reader.calls.append((ws, item, selected))
+        raise ValueError("stop after validation")
+
+    monkeypatch.setattr(remaining.control, "_preflight", capture)
+    result = remaining.edit_remaining_cues(reader, WS, [
+        {"cue_id": CUE, "properties": {"name": "new"}, "confirm_gates": ["fresh-token"]}
+    ], True, family=family)
+    [(ws, item, selected)] = reader.calls
+    assert (ws, result["dry_run"], selected) == (WS, True, family)
+    assert type(item) is remaining.FAMILIES[family]
+    assert item.properties.name == "new" and item.confirm_gates == ["fresh-token"]
 
 
 @pytest.mark.parametrize("family", remaining.FAMILIES)

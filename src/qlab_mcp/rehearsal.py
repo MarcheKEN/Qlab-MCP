@@ -86,14 +86,16 @@ def register_simulator_tools(
         """Preview or start the simulator's one allowlisted Wait cue."""
         nonlocal pending, run, stopping
         with lock:
+            authorized = pending
+            if not dry_run:
+                # A failed inspection must not leave the same confirmation usable.
+                pending = None
             state = snapshot(workspace_id, cue_id)
             validate(state)
             if dry_run:
                 token = secrets.token_urlsafe(24)
                 pending = (token, clock() + 15, state)
                 return {"status": "planned", "confirm_token": token, "source": "simulator"}
-            authorized = pending
-            pending = None
             if (authorized is None or confirm_token != authorized[0]
                     or clock() >= authorized[1] or state != authorized[2]):
                 raise ValueError("Rehearsal confirmation invalid, expired or changed")

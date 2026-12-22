@@ -103,3 +103,38 @@ def test_mcp_simulator_confirmation_dispatch_and_owned_stop():
         assert messages == [prefix + "/start", prefix + "/stop"]
 
     asyncio.run(case())
+
+
+@pytest.mark.parametrize("failure", ["disarmed", "unavailable", "different_identity"])
+def test_failed_confirmation_cannot_be_reused_after_recovery(failure):
+    state = READY
+    messages = []
+
+    def inspect():
+        if state is None:
+            raise ValueError("Simulator unavailable")
+        return state
+
+    server = FastMCP()
+    register_simulator_tools(server, WORKSPACE, CUE, inspect, lambda *a: messages.append(a),
+                             clock=lambda: 0)
+
+    async def case():
+        nonlocal state
+        async with Client(server) as client:
+            start = "qlab_rehearsal_start"
+            plan = await client.call_tool(start, args())
+            confirm = args(dry_run=False, confirm_token=plan.structured_content["confirm_token"])
+            state = {
+                "disarmed": replace(READY, armed=False),
+                "different_identity": replace(READY, cue_id=OTHER),
+                "unavailable": None,
+            }[failure]
+            with pytest.raises(ToolError):
+                await client.call_tool(start, confirm)
+            state = READY
+            with pytest.raises(ToolError, match="confirmation invalid"):
+                await client.call_tool(start, confirm)
+            assert not messages
+
+    asyncio.run(case())

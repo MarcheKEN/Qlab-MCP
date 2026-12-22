@@ -6,9 +6,9 @@ UUID and direct-child Wait UUID. It requires a simulator to provide isolation,
 cue state and run ownership. There is no live transport adapter or environment
 switch. The test uses FastMCP discovery and tool calls.
 
-A preview binds the exact Wait state for 15 seconds. Start consumes the
-confirmation and revalidates the state. The Wait must be idle and armed, with
-a duration greater than zero and at most ten seconds, zero waits, no
+A preview binds the exact Wait state for 15 seconds. A start attempt consumes
+the confirmation before revalidation. Request a new preview after any failure.
+The Wait must be idle and armed, with a duration greater than zero and at most ten seconds, zero waits, no
 continuation, targets, routes or loops. No output-producing cue family is
 admitted. Stop dispatches at most once to the exact cue for an owned run.
 Reported state is simulator evidence. A native acknowledgement alone would

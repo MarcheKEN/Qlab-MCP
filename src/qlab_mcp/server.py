@@ -2493,13 +2493,13 @@ def qlab_edit_group_cues(
     updates: Annotated[list[GroupCueEditInput], Field(min_length=1, max_length=50)],
     dry_run: bool | None = None,
 ) -> UpdateCuesResult:
-    """Edit 1–50 Group, Cue List, Cue Cart or Cart containers by exact UUID.
+    """Edit 1–50 Group cues by exact UUID. Use qlab_edit_cue_lists for Cue Lists.
 
     Typed Basics are batchable. Group mode and canonical Playlist settings are
     one cue and one property per call; Playlist setters require mode 6. Read the
     Group and children first, review the dry-run, and copy its exact confirm_token.
-    Existing Group gates expire after five minutes, bind the ordered child
-    snapshot, and are consumed once. Writes are sequential and non-atomic, with fresh readback,
+    Mode and OSC Playlist gates bind ordered children. OSC gates expire after
+    five minutes and are consumed once. Writes are sequential and non-atomic, with fresh readback,
     no rollback and no cue execution. Playhead navigation, current-cue selection,
     deprecated Playlist aliases and Cart cell movement remain excluded.
 

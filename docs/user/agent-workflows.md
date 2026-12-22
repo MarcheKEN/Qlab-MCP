@@ -1149,14 +1149,14 @@ not prove a usable output; inspect `isBroken` and patch references separately.
 ## Edit Group cues
 
 Use `qlab_edit_group_cues(workspace_id, updates, dry_run)` for 1–50 distinct
-Group, Cue List, Cue Cart or Cart UUIDs. Read `qlab_get_group_cue_details` first;
-its `edit_capabilities` reports Playlist properties only for mode 6.
+Group cue UUIDs. Use `qlab_edit_cue_lists` for Cue Lists. Carts are excluded.
+Read `qlab_get_group_cue_details` first. Its `edit_capabilities` reports Playlist properties only for mode 6.
 
 Typed Basics may be batched. A Group mode or Playlist change must be the sole
 property for one cue in that call. Preview first, then copy its exact
 `confirm_token` into `confirm_gates` and repeat the request within five minutes.
-The existing Group confirmation binds the ordered child snapshot and is
-single-use. Writes are sequential, non-atomic, freshly read back, and never
+OSC confirmations are single-use. Mode and OSC Playlist edits also bind
+the ordered child snapshot. Writes are sequential, non-atomic, freshly read back, and never
 rolled back automatically. No cue is executed. Playhead/current-cue navigation,
 deprecated Playlist aliases and Cart cell movement remain outside this tool.
 
@@ -2015,11 +2015,16 @@ Example (substitute the exact workspace UUID):
   "workspace_id": "WORKSPACE-UUID",
   "dry_run": true,
   "operations": [
-    {"kind": "create_stage", "client_ref": "screen", "name": "Front", "width": 1920, "height": 1080},
+    {"kind": "create_stage", "client_ref": "screen", "name": "Front", "width": 1920, "height": 1080, "keep_rendering": true},
     {"kind": "create_region", "stage_id": "@screen", "client_ref": "front-region", "route_id": "EXISTING-ROUTE-UUID", "bounds": {"x": 0, "y": 0, "width": 1920, "height": 1080}}
   ]
 }
 ```
+
+This Stage requests black between cues after the first image.
+Omitting `keep_rendering` on creation stores false. Check the saved value and
+the Stage, region, route and device identities separately. Saved video
+inspection targets QLab 5.5.10/build 5510. Do not infer 5.6 archive support.
 
 `@client_ref` resolves only objects created earlier in the same batch; execution
 returns permanent identifiers. Each batch belongs to one area. Read fresh

@@ -14,7 +14,10 @@ from qlab_mcp.server import mcp
 
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "docs/user/workspace-authoring.md"
-SKILL = ROOT / ".agents/skills/qlab-workspace-authoring/SKILL.md"
+SKILLS = tuple(
+    ROOT / ".agents" / "skills" / f"qlab-{area}-authoring" / "SKILL.md"
+    for area in ("workspace", "audio", "video", "light")
+)
 
 
 def test_workspace_authoring_examples_match_public_schemas() -> None:
@@ -24,9 +27,10 @@ def test_workspace_authoring_examples_match_public_schemas() -> None:
 
     tools = asyncio.run(inventory())
     text = GUIDE.read_text(encoding="utf-8")
-    skills = SKILL.parent.parent.glob("qlab-*-authoring/SKILL.md")
-    references = set(re.findall(r"`(qlab_[a-z_]+)`", text + "\n".join(p.read_text() for p in skills)))
-    assert references <= tools.keys(), references - tools.keys()
+    for path in (GUIDE, *SKILLS):
+        references = set(re.findall(r"`(qlab_[a-z0-9_]+)(?:`|\()", path.read_text(encoding="utf-8")))
+        assert references <= tools.keys(), (path, references - tools.keys())
+        assert not any(name.startswith("qlab_rehearsal_") for name in references)
     examples = re.findall(
         r"Request tool: `(qlab_[a-z_]+)`\s+```json\n(.*?)\n```",
         text,
@@ -41,10 +45,8 @@ def test_workspace_authoring_examples_match_public_schemas() -> None:
 
 
 def test_workspace_authoring_skill_and_local_links() -> None:
-    skills = [SKILL.parent.parent / f"qlab-{area}-authoring" / "SKILL.md"
-              for area in ("workspace", "audio", "video", "light")]
     linked = []
-    for path in (GUIDE, *skills):
+    for path in (GUIDE, *SKILLS):
         if path != GUIDE:
             header = yaml.safe_load(path.read_text().split("---", 2)[1])
             assert header["name"] == path.parent.name
@@ -56,4 +58,4 @@ def test_workspace_authoring_skill_and_local_links() -> None:
             assert resolved.is_file(), (path, target)
             linked.append(resolved)
     assert GUIDE.resolve() in linked
-    assert all(skill.resolve() in linked for skill in skills)
+    assert all(skill.resolve() in linked for skill in SKILLS)

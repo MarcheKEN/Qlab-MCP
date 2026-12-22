@@ -17,7 +17,9 @@ define the API; [Agent Workflows](agent-workflows.md) explains each writer.
 2. Agree the scope: exact cues, one list, or the workspace. Use
    `qlab_get_workspace_overview` for structure and
    `qlab_get_workspace_status` for derived health and infrastructure context.
-3. Use `qlab_query_cues` to find relevant cues across families. For one list,
+3. For one family in a known list, prefer `qlab_get_audio_cues`,
+   `qlab_get_video_cues` or `qlab_get_light_cues` as applicable. Check scan
+   completeness. Use `qlab_query_cues` across families. For one list,
    use `primary_filter="cue_list_id"` and its UUID; this can include the list
    root as well as descendants. Do not count every returned row as a leaf cue.
 4. Read the matching family details for each issue or proposed edit. Resolve
@@ -190,6 +192,17 @@ inspect the exact indexed baseline and channel capacity, and use its family
 operation. Do not perform arithmetic on `-inf`, null or unknown values.
 
 ## 4. Static timing and final review
+
+- For offsets from the Group start, use Timeline with independent pre-waits
+  and no child continuation. For relative steps use Start first and link the
+  sequence. Use Start first and enter for manual steps inside the Group.
+- Check the incoming link at each manual GO and the next cue after the block.
+  Moving the middle event from 4 to 6 seconds in a 0/4/9 Timeline leaves the
+  last at 9. In a linked sequence with zero pre-waits and gaps of 4 and 5,
+  extending the first gap to 6 shifts the last event to 11.
+- A scoped query counts visited references even when a known parent or list
+  excludes them before property reads. Missing filter data can make the result
+  partial. Check omitted branches before relying on a negative finding.
 
 - Pre-wait delays a cue's action after it is triggered.
 - `continueMode=0` requires another trigger for the next cue; `1` auto-continues

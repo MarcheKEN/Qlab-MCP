@@ -1,49 +1,58 @@
 ---
 name: qlab-workspace-authoring
-description: Review and organize QLab workspaces with the existing MCP tools, including dependency checks, staged cue edits, renumbering, selected-property copies and relative adjustments. Use for workspace authoring and reviews, without playback.
+description: Review or organize QLab workspaces with MCP. Use for show structure, Group or Timeline timing, manual GO points, linked cues, moves, renumbering, deletion review, selective copies, relative edits and scenes spanning audio, video or lights.
 ---
 
 # QLab workspace authoring
 
-Read the [canonical workflow](../../../docs/user/workspace-authoring.md) before
-reviewing or organizing a workspace. It contains tool selection, dependency
-order, three request examples and the final report format.
+Follow the [workspace workflow](../../../docs/user/workspace-authoring.md).
+Load only the specialists the scene needs. [Audio](../qlab-audio-authoring/SKILL.md)
+covers files, trims and routing. [Video](../qlab-video-authoring/SKILL.md)
+covers Stages, opacity and residual layers. [Light](../qlab-light-authoring/SKILL.md)
+covers patch, roles, transitions and chases.
 
-- Review is read-only unless the user has authorized the actual changes.
-  Existing authorization remains valid for its stated scope; do not ask again.
-- Resolve workspace and cue UUIDs. Bound reads to the requested scope; consult
-  family details and edit capabilities only for relevant cues/dependencies.
-- Separate confirmed problems, proposed improvements and unknown/unreviewed
-  state. A complete structural index does not prove complete health coverage.
-- Stage edits: files/destinations, targets/modes, activation/dependencies, final
-  values, fresh verification. Do not combine changes that reset dependencies.
-- Use the existing writer's readiness, dry run and exact fresh tokens. Stop on
-  uncertainty; no setter retry or automatic rollback. Split edits by family.
-- Renumber into free numbers; copy only requested compatible properties;
-  calculate relative requests from fresh finite baselines, without clamping.
-- Preserve unknown values, real capability blocks and manual timing boundaries.
-  Historical notes do not override current reads. Computer Use only inspects.
-- Report scope, confirmed evidence, proposed/applied changes and pending checks.
-  Saved configuration is not proof of playback or physical output.
+## Review and scope
 
-Do not add raw OSC, AppleScript, `/live`, Audio Maps, Script compilation, output
-signals or cue execution to this workflow. If MCP tools are unavailable, report
-the limitation; the skill is guidance, not a substitute transport.
+- Review is read-only. Reuse authorization within its stated scope. If MCP is
+  unavailable, report the gap. Never use raw OSC, arbitrary AppleScript, UI
+  actions, `/live`, signals, playback, Audio Maps or Script compilation.
+- Start with `qlab_check_connection`. Resolve workspace, cues, parents and
+  referenced objects by exact UUID. Never write by selection, playhead or number.
+  Use `qlab_get_workspace_overview` for structure. Prefer scoped family reads
+  for one list and `qlab_query_cues` for cross-family checks. Report missing
+  fields, truncation, omitted branches and limits of health coverage.
 
-## Timing and specialist checks
+## Timing and structure
 
-Read only the relevant specialists.
-[Audio](../qlab-audio-authoring/SKILL.md) covers trims, exits and routing.
-[Video](../qlab-video-authoring/SKILL.md) covers Stages, opacity and residual
-state. [Light](../qlab-light-authoring/SKILL.md) covers fixture roles, layers
-and chases.
+- **Prefer** Timeline and independent pre-waits for offsets from the block start.
+  Use Start first and explicit continuation for a sequence timed from previous
+  events. Use Start first and enter for manual steps inside the Group.
+- **Avoid** replacing a purposeful manual GO or reusable Wait with a fixed
+  offset. Use pre/post-waits when they express the timing directly. Check
+  nested modes, early GO and the continuation at the exit on paper.
+- Before `qlab_move_cues`, compare both parents and the incoming and outgoing
+  `continueMode` links, including predecessors outside the block. Reject cycles.
+  Re-read order, parents and links after moves. Inspect a populated Cart with
+  `qlab_get_cue_cart_details`. Specific cell creation and movement are blocked.
+- Before `qlab_delete_cues`, check dependents across lists. `hasCueTargets` can
+  omit rows. Distinguish permanent targets from temporary/current targets and
+  check Target cues' `assignedNumber` via `qlab_get_control_cue_details`.
+  Preview impact on continuation. Stop on a retained dependent, an unreadable
+  relevant field or a changed baseline. Root List/Cart deletion is blocked.
 
-- **Prefer** a Timeline with independent pre-waits for offsets from the block
-  start. For a dependent chain, use continuation and pre/post-waits when they
-  express the intended timing directly.
-- **Avoid** replacing a purposeful manual GO or a distinct, reusable timing
-  event with a baked offset. Keep Wait cues that serve a clear purpose.
-- **Check** the preceding cue, start reference, continuation at the exit,
-  nested Group modes and manual GO boundaries. Read the resulting order and
-  timing. For early GO, compare both routes through the sequence on paper
-  before any separately authorized rehearsal.
+## Authorized edits
+
+1. Check `qlab_check_write_readiness`, Edit Mode and required inactivity. Use
+   `qlab_create_cues` in the exact List or Group, then verify new UUIDs. Map
+   internal Start/GoTo links to the new UUIDs using `qlab_edit_control_cues`
+   and `cueTargetID`. Preserve external links only when requested and verified.
+2. Check numbers across the workspace. Copy only requested compatible values.
+   Calculate relative edits from fresh finite baselines without clamping.
+3. **Check** each writer's dry run, dependencies and fresh confirmation. For a
+   projection, soundtrack and lighting look, prepare media and routes first,
+   then targets and modes, activation, and finally values. Separate family
+   calls and selectors that reset other properties. Re-read all affected cues.
+4. Distinguish verified changes, failures, uncertainty and pending work.
+   Stop on uncertainty. No automatic rollback or setter retry. Separate live
+   readback, saved configuration and verification after reopen. Physical
+   output needs independent verification.

@@ -4,10 +4,13 @@ Use this workflow to review a workspace, prepare an organization change, or
 configure a scene with the existing MCP tools. Review is read-only by default.
 A request to review or suggest improvements does not authorize edits.
 
-The project skill is [qlab-workspace-authoring](../../.agents/skills/qlab-workspace-authoring/SKILL.md).
-It is available to agents that discover project skills; the Python package does
-not install it globally. The [tool catalogue](tools.md) and current tool schemas
-define the API; [Agent Workflows](agent-workflows.md) explains each writer.
+Use [Workspace](../../.agents/skills/qlab-workspace-authoring/SKILL.md) for
+structure and cross-family decisions. Consult [Audio](../../.agents/skills/qlab-audio-authoring/SKILL.md),
+[Video](../../.agents/skills/qlab-video-authoring/SKILL.md) or
+[Light](../../.agents/skills/qlab-light-authoring/SKILL.md) for specific work.
+The Python package excludes these project skills. The [tool catalogue](tools.md)
+and current schemas define the API. [Agent Workflows](agent-workflows.md)
+explains each writer.
 
 ## 1. Resolve the scope and collect evidence
 

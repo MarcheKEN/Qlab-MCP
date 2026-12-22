@@ -1,6 +1,23 @@
 # Changelog
 
-## 0.5.1 (Unreleased)
+## 0.5.2rc1 (Unreleased)
+
+- Reject indirect Group cycles before issuing move confirmations. Recheck
+  number availability on one fresh tree per batch phase, after checking
+  Light pull dependencies. Preserve per-cue verification.
+- Invalidate affected workspace reads after attempted cue edits, moves and
+  deletes. Discard in-flight results from the cache after invalidation.
+- Limit metadata reads for list and parent searches, report incomplete
+  replies and reuse verified creation snapshots only for internal previews.
+- Bind delete confirmations to a digest of the ordered plan. The preview
+  still exposes sibling order and deletion impact for review.
+- Register final editor models once, reuse inspection validators and verify
+  the installed wheel's data files. Keep the 90 standard tool schemas.
+- Provide four repository authoring skills and a separate simulator-only
+  Wait rehearsal test. Start attempts consume the simulator confirmation
+  before inspection. The standard server exposes no rehearsal tools.
+
+## 0.5.1 (Git only)
 
 - Fix Timecode output mode previews. Verify both MTC and LTC settings before
   confirmation and check the selected destination and timing after the edit.

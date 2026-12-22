@@ -20,7 +20,7 @@ def test_project_module_and_lock_versions_are_aligned() -> None:
     lock = tomllib.loads((ROOT / "uv.lock").read_text())
     locked_project = next(package for package in lock["package"] if package["name"] == "qlab-mcp")
 
-    assert project["project"]["version"] == "0.5.1"
+    assert project["project"]["version"] == "0.5.2rc1"
     assert qlab_mcp.__version__ == project["project"]["version"]
     assert locked_project["version"] == qlab_mcp.__version__
 

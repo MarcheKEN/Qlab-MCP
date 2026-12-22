@@ -1,6 +1,6 @@
 # Current Architecture
 
-This describes the current QLab MCP 0.5.1 development surface. Historical graphs and refactor
+This describes the current QLab MCP 0.5.2rc1 development surface. Historical graphs and refactor
 analysis live under [`docs/archive/`](../archive/README.md).
 
 The historical 0.3.0 architecture audit concluded
@@ -100,8 +100,13 @@ Technical profiles are opt-in and can expose paths, notes and Script/Network
 content. Generic `full_sensitive` and `exhaustive` responses have separate
 50-cue/1-MiB bounds; those are not a universal technical-family byte cap.
 Text details include visible text in safe mode.
-Cache entries are invalidated around writes;
-verification reads are fresh.
+The family cue editor invalidates safe reads for the affected endpoint and
+workspace after a batch that may have sent a setter, including partial failure.
+Move and Delete invalidate after mutation attempts. Creation also invalidates
+between steps. An older in-flight owner may finish its call but cannot
+repopulate the invalidated entry. A waiting reader can receive a cancellation.
+Verification reads bypass the cache. External changes may still be cached
+until the TTL expires.
 
 Workspace Settings reads use six domain tools and the shared domain executor.
 Video has a three-query overview plus UUID-only Stage, Output Route, and Region
@@ -155,6 +160,13 @@ signed family edit batches, with `write/group.py`, `write/visual.py`, and
 `write/remaining.py` providing family rules. The former generic Python cue
 editor and its phase-specific modules have been removed. `write/tokens.py` and
 `write/timeouts.py` provide shared token and deadline behavior.
+
+Each editor registers its final input model, property model, cue types,
+profile, tool name and adapter together. Inspection validators are reusable.
+Each call validates new data. The executor checks the whole batch and then
+reserves all signed confirmations together under a lock. Setters stay
+sequential. The rehearsal simulator has a separate registry and stores its
+own pending confirmation and simulated run identity in memory.
 
 Root Cue List/Cart creation and editing use `write/cue_lists.py`; root reordering
 shares the Move executor. Move, Delete, and Workspace Settings writes have

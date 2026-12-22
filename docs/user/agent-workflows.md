@@ -279,7 +279,11 @@ Load and Target cue properties. Local imported OSC copy:
    relevant General, Audio, Video, Light, Network, or MIDI settings tool for
    the infrastructure context needed by the task.
 3. Use the family inventory inside an exact Cue List for a known cue type;
-   use `qlab_query_cues` for cross-type discovery.
+   use `qlab_query_cues` for cross-type discovery. For a known subtree, use
+   `cue_list_id` for a list or `parent_id` for immediate children. The scan
+   counts traversed cues even when it skips their metadata. Check
+   `query_completeness` and `result_limited` separately. A short response can
+   hide matches, and a partial scan cannot establish absence.
 4. Prefer the matching family detail tool with the returned UUID. Keep
    `qlab_get_cue_details` for generic health, target, or editable diagnostics.
    Do not turn `selected`, `playhead`, or `active` into a write target.
@@ -1068,8 +1072,9 @@ omit `cue_ids` and set `container_id`, `recursive=true`, and
 failure stops the batch before remaining deletes. This mode allows at most 500
 total deletion operations, including the Group. Root-preserving mode retains
 its 500-descendant limit. Cue List and Cue Cart root deletion remains blocked.
-Use the exact `confirm:deleteCues:v1` token from
-the dry-run.
+Use the exact `confirm:deleteCues:v1` token from the dry run in the same
+server process. Review the full ordered plan before confirming. Its digest is
+bound to the token and rechecked against a fresh plan.
 
 Deletion is sequential and non-atomic, with no automatic rollback. Fresh
 existence readback must verify disappearance of every requested UUID and the
@@ -1198,7 +1203,12 @@ Reset also accepts a workspace Audio Output Patch UUID as `patchTargetID` and
 `targetMode` 0 (Cue) / 1 (Patch). Target assignment inserts the required mode
 setter **before** the target setter; contradictory modes and patch clearing fail.
 Audio Maps are excluded. New nonempty cue numbers must be free in a fresh
-complete workspace inventory; renumbering cycles are not supported.
+complete workspace inventory. The editor checks one uncached inventory per
+phase for all requested numbers. Missing types, missing number fields,
+unresolved sources and collisions block the batch. An empty number string
+is valid. Keep renumbering separate from edits that depend on the old number.
+Renumbering cycles are unsupported. Concurrent external edits can still
+interrupt sequential execution.
 
 OSC Triggers include Duck/Boost, Fade & Stop (0–3), Second Trigger (0–5), and
 `timecodeTrigger/text` or individual hours/minutes/seconds/frames/bits. Timecode

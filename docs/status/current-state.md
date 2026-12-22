@@ -1,4 +1,13 @@
-# Current Project State — 2026-12-21
+# Current Project State — 2026-12-22
+
+## Integration candidate — 0.5.2rc1
+
+The standard server keeps the 90 tool schemas from 0.5.1. The Group tool
+description distinguishes Group changes from list edits. Offline regressions
+cover scoped cache invalidation, batch confirmation, structural queries and
+fresh readback. The four authoring skills live in the repository. The
+[Wait simulator](../user/rehearsal-simulator.md) has its own test registry.
+Native execution ownership and a safe run-specific stop remain unverified.
 
 ## Timecode output mode and tool contracts — 0.5.1
 

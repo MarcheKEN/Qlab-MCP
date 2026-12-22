@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.2rc3 (Unreleased)
+## 0.5.2 (Git only)
 
 - Recheck document confirmation expiry under the reservation lock and
   immediately before dispatching Open, Save or Close.

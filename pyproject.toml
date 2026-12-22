@@ -1,6 +1,6 @@
 [project]
 name = "qlab-mcp"
-version = "0.5.2rc3"
+version = "0.5.2"
 license = "MIT"
 license-files = ["LICENSE", "NOTICE"]
 description = "FastMCP server for QLab 5 inspection and gated OSC and local-workspace editing."

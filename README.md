@@ -2,7 +2,7 @@
 
 **Give AI agents tools to inspect, create and edit QLab workspaces.**
 
-QLab MCP **0.5.2rc3** connects an MCP-compatible agent to QLab 5, primarily through
+QLab MCP **0.5.2** connects an MCP-compatible agent to QLab 5, primarily through
 OSC. It can organize cues, configure supported properties and inspect workspace
 settings. Selected local functions use fixed AppleScript bridges on macOS.
 Selected Light, Video and Audio settings, saved cue settings, and Playlist
@@ -10,9 +10,9 @@ crossfade duration also use the saved local archive under a guarded close,
 replace and reopen workflow. Network and MIDI settings include a separate,
 read-only view of last-saved patch configuration.
 
-This development snapshot is an unreleased candidate. The Git instructions
-below install the default branch. To test a candidate checkout, run the sync
-command in that checkout and confirm the installed version before connecting.
+The Git instructions below install the default branch. For a specific version,
+check out the matching commit before running `uv sync`. Verify the installed
+version with `.venv/bin/python -c "import qlab_mcp; print(qlab_mcp.__version__)"`.
 
 **Developed and tested with QLab 5.5.10 on macOS.** Other QLab versions may
 behave differently and have not been validated by this project.

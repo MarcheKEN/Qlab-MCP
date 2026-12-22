@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from collections.abc import Mapping
 import hashlib
 import hmac
 import json
@@ -74,6 +75,9 @@ def simulate_move_batch(
         if len(placement) != 1:
             raise ValueError("Linear placement requires exactly one placement field.")
 
+        # Earlier moves can turn an initially unrelated destination into a descendant.
+        if cue_id in tree and _is_descendant(destination_parent, cue_id, parents):
+            raise ValueError("A Group, Cue List, or Cue Cart cannot move into itself or a descendant.")
         source_children = tree[source_parent]
         source_children.remove(cue_id)
         destination_children = tree[destination_parent]
@@ -821,7 +825,7 @@ def _qlab_bool(value: Any) -> bool:
     return value is True or value == 1 or (isinstance(value, str) and value.casefold() in {"true", "yes", "1"})
 
 
-def _is_descendant(candidate: str, ancestor: str, parents: dict[str, str | None]) -> bool:
+def _is_descendant(candidate: str, ancestor: str, parents: Mapping[str, str | None]) -> bool:
     current: str | None = candidate
     while current is not None:
         if current == ancestor:

@@ -3307,3 +3307,27 @@ def test_create_mutations_use_remaining_reader_deadline(monkeypatch):
     result = _run_create_batch(reader, ["memo"])
     assert result["ok"]
     assert len(timeouts) == 2 and all(0 < timeout <= reader.client.config.timeout for timeout in timeouts)
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0), (0, 1, 2)])
+def test_move_cues_rejects_indirect_cycles_before_confirmation(order):
+    from uuid import UUID
+
+    reader = MovePlanReader()
+    groups = [str(UUID(int=i + 10)) for i in range(len(order))]
+    children = [str(UUID(int=i + 20)) for i in range(len(order))]
+    independent = str(UUID(int=30))
+    tree = {reader.list_id: [*groups, independent]}
+    tree.update({group: [child] for group, child in zip(groups, children, strict=True)})
+    reader.get_cue_children = lambda ws, uid, **kw: {
+        "children": [{"uniqueID": child, "type": "Group"} for child in tree.get(uid, [])]
+    }
+    moves = [{"cue_id": groups[i], "destination_parent_id": children[(i + 1) % len(order)],
+              "position": "last"} for i in order]
+    if len(order) == 3:
+        moves.insert(0, {"cue_id": independent, "position": "first"})
+    assert move_cues(reader, reader.workspace_id, moves[:-1], dry_run=True)["ok"]
+    result = move_cues(reader, reader.workspace_id, moves, dry_run=True)
+    assert result["status"] == "preflight_failed"
+    assert "descendant" in result["errors"]["simulation"]
+    assert not result.get("confirm_token")

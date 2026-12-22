@@ -459,6 +459,9 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
     bindings = []
 
     def finish(status):
+        cache = getattr(reader, "_read_cache", None)
+        if cache is not None and any(row["executed_operations"] for row in results):
+            cache.invalidate_workspace(reader.client, ws)
         updated = sum(x["status"] in {"updated", "updated_with_confirmed_timeouts"} for x in results)
         success = status in {"dry_run", "updated", "updated_with_confirmed_timeouts"}
         return {"ok": success, "status": status, "workspace_id": ws, "dry_run": dry,

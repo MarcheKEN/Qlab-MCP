@@ -284,7 +284,6 @@ class QLabWriteMixin:
             )
 
         read_cache = getattr(self, "_read_cache", shared_read_cache())
-        read_cache.clear()
 
         executed_operations: list[dict[str, Any]] = []
         warnings: list[str] = []
@@ -332,6 +331,8 @@ class QLabWriteMixin:
                         "cue_list_id": placement["parent_id"],
                     }
                 )
+            finally:
+                read_cache.invalidate_workspace(self.client, workspace)
             try:
                 current_id = _read_current_cue_list_id(self, workspace)
             except Exception as exc:
@@ -404,6 +405,7 @@ class QLabWriteMixin:
             created_cue_id = _extract_created_cue_id(new_reply.data)
             new_status = new_reply.status
         except Exception as exc:
+            read_cache.invalidate_workspace(self.client, workspace)
             candidate_cue_ids = []
             timeout_indeterminate = isinstance(exc, OscTimeoutError)
             new_operation["status"] = "error" if isinstance(exc, QLabReplyError) else "indeterminate"
@@ -473,6 +475,7 @@ class QLabWriteMixin:
                     }
                 )
             except Exception as exc:
+                read_cache.invalidate_workspace(self.client, workspace)
                 move_operation["status"] = "indeterminate" if isinstance(exc, OscTimeoutError) else "failed"
                 return {
                     "ok": False,
@@ -505,13 +508,11 @@ class QLabWriteMixin:
         verification: dict[str, Any] | None = None
         verified = True
         try:
-            read_cache.clear()
-            verification = self.get_cue_details(
-                workspace,
-                created_cue_id,
-                "auto",
-            )
-            read_cache.clear()
+            read_cache.invalidate_workspace(self.client, workspace)
+            try:
+                verification = self.get_cue_details(workspace, created_cue_id, "auto")
+            finally:
+                read_cache.invalidate_workspace(self.client, workspace)
             verification_properties = verification.get("properties") if isinstance(verification, dict) else {}
             identity_matches = _created_cue_identity_matches(verification_properties, created_cue_id, qlab_cue_type)
             health = _read_create_health(verification_properties)

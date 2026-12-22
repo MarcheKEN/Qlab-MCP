@@ -180,5 +180,39 @@ class ReadCacheTests(unittest.TestCase):
         self.assertCountEqual(results, ["old", "new"])
 
 
+def test_workspace_invalidation_detaches_old_owner_and_preserves_other_scopes(monkeypatch):
+    from qlab_mcp.runtime import read_cache
+
+    namespace = ("host", 53000, 1, None)
+    monkeypatch.setattr(read_cache, "client_cache_namespace", lambda client: namespace)
+    cache = ReadCache()
+    key = (namespace, "ws", "id")
+    alias = (("host", 53000, 2, 123), "WS", "number")
+    others = [(namespace, "other"), (("host", 53001), "ws"), (namespace, None)]
+    for k in [alias, *others]:
+        cache.get_or_set(k, 60, lambda: "old")
+    started, release = threading.Event(), threading.Event()
+
+    def delayed():
+        started.set()
+        release.wait(5)
+        return "old"
+
+    thread = threading.Thread(target=cache.get_or_set, args=(key, 60, delayed))
+    thread.start()
+    try:
+        assert started.wait(2)
+        waiter = cache._inflight[key]
+        cache.invalidate_workspace(None, "WS")
+        assert waiter.event.is_set() and isinstance(waiter.error, RuntimeError)
+        assert cache.get_or_set(key, 60, lambda: "new") == "new"
+    finally:
+        release.set()
+        thread.join(5)
+    assert cache.get_or_set(key, 60, lambda: "unexpected") == "new"
+    assert cache.get_or_set(alias, 60, lambda: "new") == "new"
+    assert all(cache.get_or_set(k, 60, lambda: "unexpected") == "old" for k in others)
+
+
 if __name__ == "__main__":
     unittest.main()

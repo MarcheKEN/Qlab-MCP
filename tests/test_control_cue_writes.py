@@ -142,6 +142,15 @@ def test_duplicates_and_bounds(reader):
             writes.edit_control_cues(reader, WS, items, True)
 
 
+@pytest.mark.parametrize("failure,expected", [(None, 1), ("prepare", 0), ("timeout", 1), ("mismatch", 1)])
+def test_edit_invalidates_only_after_possible_write(reader, failure, expected):
+    calls = []
+    reader._read_cache = SimpleNamespace(invalidate_workspace=lambda client, ws: calls.append(ws))
+    reader.fail = failure
+    execute(reader, [request(name="changed"), request(WAIT, name="second")])
+    assert calls == [WS] * expected
+
+
 def test_token_replay_and_stale_baseline(reader):
     items = [request(name="changed")]
     result = execute(reader, items)

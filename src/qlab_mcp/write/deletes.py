@@ -903,7 +903,8 @@ def _token_binding(
         "activity_snapshot": plan[0]["activity_snapshot"] if plan else {},
         "readiness_snapshot": plan[0]["readiness_snapshot"] if plan else {},
         "impact_fingerprint": _fingerprint([item["deletion_impact_fingerprint"] for item in plan]),
-        "plan": plan,
+        # Sign the complete ordered plan without echoing each sibling array in the token.
+        "plan_sha256": hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
     }
 
 

@@ -150,7 +150,9 @@ def test_delete_token_binds_parent_order_and_deletion_impact() -> None:
     reader = DeleteReader()
     result = deletes.delete_cues(reader, WORKSPACE_ID, [SECOND_ID], dry_run=True)
     payload, error = deletes._decode_token(result["confirm_token"])
-    item = payload["binding"]["plan"][0]
+    item = result["results"][0]
+    assert "plan" not in payload["binding"]
+    assert len(payload["binding"]["plan_sha256"]) == 64
 
     assert error is None
     assert payload["binding"]["operation_version"] == 1
@@ -275,7 +277,7 @@ def test_delete_cues_plans_exact_empty_group_container_delete() -> None:
     assert payload["binding"]["container_id"] == GROUP_ID
     assert payload["binding"]["recursive"] is False
     assert payload["binding"]["requested_cue_ids"] == [GROUP_ID]
-    assert payload["binding"]["plan"][0]["parent_children"] == [FIRST_ID, GROUP_ID, SECOND_ID, THIRD_ID]
+    assert planned["results"][0]["parent_children"] == [FIRST_ID, GROUP_ID, SECOND_ID, THIRD_ID]
     assert reader.requests == []
 
 
@@ -842,3 +844,17 @@ def test_delete_container_rejects_child_added_before_root_setter(monkeypatch):
     assert result["pending_cue_ids"] == [GROUP_ID]
     assert GROUP_ID in reader.nodes
     assert not any("/delete_id/" in addr for addr, _ in reader.requests)
+
+
+def test_delete_confirmation_is_bounded_for_large_sibling_lists():
+    from uuid import UUID
+    from qlab_mcp.write import deletes
+
+    reader = DeleteReader()
+    ids = [str(UUID(int=i + 100)) for i in range(1000)]
+    reader.children[LIST_ID] = ids
+    reader.nodes.update({uid: {"uniqueID": uid, "type": "Memo"} for uid in ids})
+    result = deletes.delete_cues(reader, WORKSPACE_ID, ids[:50], dry_run=True)
+    assert len(result["confirm_token"]) < 10_000
+    assert result["results"][0]["parent_children"] == ids
+    assert not reader.requests

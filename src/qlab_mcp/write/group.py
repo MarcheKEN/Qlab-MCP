@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, field_validator, model_validator
 
 from ..models import CanonicalWorkspaceUUID
-from .control import Nonnegative, CueEditCommonProperties, _FAMILIES, edit_control_cues
+from .control import Nonnegative, CueEditCommonProperties, EditFamily, _FAMILIES, edit_control_cues
 from .groups import GROUP_PROPERTIES
 from ..control_applescript import trigger_capabilities
 
@@ -42,6 +42,9 @@ class GroupCueEditInput(BaseModel):
     cue_id: CanonicalWorkspaceUUID
     properties: GroupCueEditProperties
     confirm_gates: list[StrictStr] = Field(default_factory=list)
+
+
+_FAMILIES["group"] = EditFamily(GroupCueEditInput, GroupCueEditProperties, ("Group",), "group_basic", "qlab_edit_group_cues")
 
 
 def group_edit_capabilities(mode: int | None = None, triggers=None) -> dict:
@@ -96,7 +99,6 @@ def edit_group_cues(reader, workspace_id, updates, dry_run=None):
     if "playlist/crossfade/duration" in changes[0]:
         from .playlist_archive import edit_playlist_crossfade
         return edit_playlist_crossfade(reader, workspace_id, items[0], dry_run)
-    _FAMILIES["group"] = (GroupCueEditInput, GroupCueEditProperties, ("Group",), "group_basic", "qlab_edit_group_cues")
     return edit_control_cues(reader, workspace_id, items, dry_run, _family="group")
 
 

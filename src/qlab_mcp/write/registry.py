@@ -9,6 +9,7 @@ import re
 import struct
 from dataclasses import dataclass, replace
 from string import Formatter
+from types import MappingProxyType
 from typing import Any
 
 from ..errors import UnsafeWriteOperationError
@@ -1684,6 +1685,11 @@ for _name, _profile in tuple(UPDATE_PROFILES.items()):
         replace(prop, real_write_enabled=False, planned_only_reason="temporary_overrides_outside_persistent_editing")
         if prop.name.startswith("temp") else prop for prop in _profile.properties
     ))
+# Index the finalized profiles with the same last-declaration precedence as profile_catalog.
+PROFILE_PROPERTIES = MappingProxyType({
+    name: MappingProxyType({prop.name: prop for prop in profile.properties})
+    for name, profile in UPDATE_PROFILES.items()
+})
 UPDATE_PROFILE_NAMES = tuple(UPDATE_PROFILES)
 WRITE_GATE_REQUIREMENTS = (
     "QLAB_ENABLE_WRITE",
@@ -2183,7 +2189,7 @@ def _confirm_token(profile: str, property_name: str, path: str, mode: str, args:
 
 def _property_spec(profile: str, property_name: str) -> CuePropertySpec:
     profile_name = validate_update_profile(profile)
-    properties = {prop.name: prop for prop in UPDATE_PROFILES[profile_name].properties}
+    properties = PROFILE_PROPERTIES[profile_name]
     if property_name not in properties:
         raise UnsafeWriteOperationError(f"Cue property is not allowlisted for update profile {profile_name}: {property_name}")
     return properties[property_name]

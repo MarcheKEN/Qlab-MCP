@@ -229,6 +229,10 @@ def test_inspections_are_bounded_and_read_only(reader):
     result=AudioCueDetailsResult(workspace_id=WS,cue_id=START,identity=AudioCueSummary(uniqueID=START,type='Audio'))
     inspected=remaining.inspect(reader,result,[{'property':'level','args':{'inChannel':1,'outChannel':1}}])
     assert inspected.inspection_values=={'level/1/1':0} and not reader.setters
+    reader.values[START]['level/1/1'] = -6
+    fresh = AudioCueDetailsResult(workspace_id=WS, cue_id=START, identity=AudioCueSummary(uniqueID=START, type='Audio'))
+    remaining.inspect(reader, fresh, [{'property': 'level', 'args': {'inChannel': 1, 'outChannel': 1}}])
+    assert fresh.inspection_values == {'level/1/1': -6} and not reader.setters
     with pytest.raises(ValueError):remaining.inspect(reader,result,[{'property':'level','args':{'inChannel':1,'outChannel':1,'decibel':0}}])
 
 def slice_reader(reader):

@@ -11,7 +11,7 @@ from typing import Any, Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, model_validator
 from ..models import CanonicalWorkspaceUUID
-from .control import Nonnegative, _FAMILIES, edit_control_cues
+from .control import EditFamily, Nonnegative, _FAMILIES, edit_control_cues
 from uuid import UUID
 
 from ..errors import QLabReplyError, UnsafeWriteOperationError
@@ -235,8 +235,6 @@ def edit_cue_lists(
             "properties": properties,
             "confirm_gates": update.get("confirm_gates", []),
         })
-    _FAMILIES["cue_list"] = (CueListSignedInput, CueListSignedProperties,
-        ("Cue List", "Cue Cart", "Cart"), "group_basic", "qlab_edit_cue_lists")
     return edit_control_cues(reader, workspace, mapped, dry_run, _family="cue_list")
 
 
@@ -271,6 +269,11 @@ class CueListSignedInput(BaseModel):
     cue_id: CanonicalWorkspaceUUID
     properties: CueListSignedProperties
     confirm_gates: list[StrictStr] = Field(default_factory=list)
+
+
+_FAMILIES["cue_list"] = EditFamily(
+    CueListSignedInput, CueListSignedProperties, ("Cue List", "Cue Cart", "Cart"), "group_basic", "qlab_edit_cue_lists"
+)
 
 
 def preflight(reader, ws, item):

@@ -175,3 +175,30 @@ def test_public_fastmcp_calls_delegate_to_real_executor(monkeypatch, family):
             setters = [(address, params) for address, params, _ in osc.requests if address.endswith('/name') and params]
             assert len(setters) == 1
     asyncio.run(run())
+
+
+def test_final_editor_models_registered_before_any_request():
+    from qlab_mcp.write import cue_lists, group, visual
+
+    models = {
+        **remaining.FAMILIES,
+        "cue_list": cue_lists.CueListSignedInput,
+        "group": group.GroupCueEditInput,
+        "video": visual.VideoCueEditInput,
+        "camera": visual.CameraCueEditInput,
+        "text": visual.TextCueEditInput,
+    }
+    for family, model in models.items():
+        spec = remaining.control._FAMILIES[family]
+        assert spec.input_model is model
+        expected = "qlab_edit_cue_lists" if family == "cue_list" else f"qlab_edit_{family}_cues"
+        assert spec.tool == expected
+        assert spec.properties.__name__.endswith("Properties")
+    assert set(remaining.FAMILIES) == set(remaining.INSPECTIONS)
+
+
+def test_update_property_index_matches_final_profile_precedence():
+    from qlab_mcp.write import registry
+
+    for name, profile in registry.UPDATE_PROFILES.items():
+        assert registry.PROFILE_PROPERTIES[name] == {prop.name: prop for prop in profile.properties}

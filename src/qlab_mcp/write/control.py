@@ -7,7 +7,7 @@ import re
 import secrets
 import threading
 import time
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, NamedTuple
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, model_validator
@@ -116,10 +116,19 @@ class TargetCueEditInput(ControlCueEditInput):
     properties: TargetCueEditProperties
 
 
-_FAMILIES = {
-    "control": (ControlCueEditInput, ControlCueEditProperties, CONTROL_EDIT_TYPES, "control_basic", "qlab_edit_control_cues"),
-    "devamp": (DevampCueEditInput, DevampCueEditProperties, ("Devamp",), "devamp_basic", "qlab_edit_devamp_cues"),
-    "target": (TargetCueEditInput, TargetCueEditProperties, ("Target",), "target_basic", "qlab_edit_target_cues"),
+class EditFamily(NamedTuple):
+    input_model: type[BaseModel]
+    properties: type[BaseModel]
+    cue_types: tuple[str, ...]
+    profile: str
+    tool: str
+    adapter: Literal["control", "visual", "remaining"] = "control"
+
+
+_FAMILIES: dict[str, EditFamily] = {
+    "control": EditFamily(ControlCueEditInput, ControlCueEditProperties, CONTROL_EDIT_TYPES, "control_basic", "qlab_edit_control_cues"),
+    "devamp": EditFamily(DevampCueEditInput, DevampCueEditProperties, ("Devamp",), "devamp_basic", "qlab_edit_devamp_cues"),
+    "target": EditFamily(TargetCueEditInput, TargetCueEditProperties, ("Target",), "target_basic", "qlab_edit_target_cues"),
 }
 _DEVAMP_FIELDS = {"devampType", "startNextCueWhenSliceEnds", "stopTargetWhenSliceEnds"}
 _BOOLS.update({"startNextCueWhenSliceEnds", "stopTargetWhenSliceEnds"})
@@ -132,7 +141,7 @@ def _normalize(changes, family="control"):
             [{"property": key, "path": key, "transport": "applescript", "args": [value],
               "arg_values": {"value": value}, "real_write_enabled": True, "requires_confirm_token": True}]
             if key in native else _normalize({key: value}, family))]
-    if family in {"video", "camera", "text"}:
+    if _FAMILIES[family].adapter == "visual":
         from .visual import normalize
         return normalize(changes, family)
     operations = []
@@ -150,10 +159,10 @@ def _normalize(changes, family="control"):
 
 def control_edit_capabilities(kind, triggers=None, *, applescript_available=None):
     family = "devamp" if kind == "Devamp" else "target" if kind == "Target" else "control"
-    _, properties_model, types, _, tool = _FAMILIES[family]
-    if kind not in types:
+    spec = _FAMILIES[family]
+    if kind not in spec.cue_types:
         return {"tool": None, "reason": "Unsupported cue family."}
-    allowed = [field.alias or name for name, field in properties_model.model_fields.items()]
+    allowed = [field.alias or name for name, field in spec.properties.model_fields.items()]
     blocked = {"fadeAndStopOthers": "Requires integer scope readback; boolean cannot identify scope."}
     if triggers is not None and type(triggers.fadeAndStopOthers) is int:
         blocked = {}
@@ -168,7 +177,7 @@ def control_edit_capabilities(kind, triggers=None, *, applescript_available=None
     native = "loadTime" if kind == "Load" else "assignedNumber" if kind == "Target" else None
     if native and applescript_available is not True:
         blocked[native] = "Requires a fresh local AppleScript read, macOS Automation permission, and exactly one running QLab 5.5.10/build 5510 instance."
-    return control_applescript.trigger_capabilities({"tool": tool, "allowed_properties": sorted(set(allowed) - blocked.keys()),
+    return control_applescript.trigger_capabilities({"tool": spec.tool, "allowed_properties": sorted(set(allowed) - blocked.keys()),
             "blocked_properties": blocked, "requires_fresh_preflight": True,
             "property_transports": {native: "applescript"} if native else {},
             "unavailable_via_osc": ["Load Time", "Hotkey/MIDI/Wall Clock setup", "Timecode activation/display", *(["Target Cue Number (assignedNumber)"] if kind == "Target" else [])],
@@ -194,10 +203,10 @@ def _read(reader, ws, uid, keys, family="control", changes=None):
         snapshot = control_applescript.trigger_snapshot(reader, ws, uid, values["type"])
         values.update({key: snapshot[key] for key in native})
         return values
-    if family in {"video", "camera", "text"}:
+    if _FAMILIES[family].adapter == "visual":
         from .visual import read
         return read(reader, ws, uid, keys, changes)
-    if family in {"audio", "mic", "light", "fade", "network", "midi", "midi_file", "timecode", "script"}:
+    if _FAMILIES[family].adapter == "remaining":
         from .remaining import read
         return read(reader, ws, uid, keys, changes)
     from .operations import _try_read_update_values
@@ -308,10 +317,10 @@ def _preflight(reader, ws, item, family="control", *, _core=False, phase_limits=
 
 
 def _family_preflight(reader, ws, item, family="control", *, _core=False, phase_limits=None):
-    if not _core and family in {"audio", "mic", "light", "fade", "network", "midi", "midi_file", "timecode", "script"}:
+    if not _core and _FAMILIES[family].adapter == "remaining":
         from .remaining import preflight
         return preflight(reader, ws, item, family, phase_limits=phase_limits)
-    if family in {"video", "camera", "text"}:
+    if _FAMILIES[family].adapter == "visual":
         from .visual import preflight
         return preflight(reader, ws, item, family, phase_limits=phase_limits)
     if family == "group" and not _core:
@@ -333,8 +342,8 @@ def _family_preflight(reader, ws, item, family="control", *, _core=False, phase_
             raise ValueError("Target UUID contradicts targetMode.")
     before = _read(reader, ws, uid, list(dict.fromkeys([*_CONTEXT, *(_DEVAMP_FIELDS if family == "devamp" else []), *(["mode", "secondTriggerAction"] if family == "group" else []), *changes])))
     kind = before.get("type")
-    if kind not in _FAMILIES[family][2]:
-        raise ValueError(f"{_FAMILIES[family][4]} accepts only {_FAMILIES[family][2]}.")
+    if kind not in _FAMILIES[family].cue_types:
+        raise ValueError(f"{_FAMILIES[family].tool} accepts only {_FAMILIES[family].cue_types}.")
     if any(before.get(k) is not False for k in ("isRunning", "isPaused", "isAuditioning")):
         raise ValueError("Source cue must be inactive.")
     if "duration" in changes and before.get("allowsEditingDuration") is not True:
@@ -464,8 +473,10 @@ def _numbers_available(reader: Any, ws: str, results: list[dict[str, Any]], *, d
 
 def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="control"):
     deadline = time.monotonic() + UPDATE_REAL_WRITE_SOFT_BUDGET_SECONDS
-    input_model, _, _, profile, tool = _FAMILIES[_family]
-    remaining_family = _family in {"audio", "mic", "light", "fade", "network", "midi", "midi_file", "timecode", "script"}
+    spec = _FAMILIES[_family]
+    input_model, profile, tool = spec.input_model, spec.profile, spec.tool
+    remaining_family = spec.adapter == "remaining"
+    visual_family = spec.adapter == "visual"
     items = [input_model.model_validate(x.model_dump(by_alias=True, exclude_unset=True) if isinstance(x, BaseModel) else x) for x in updates]
     ids = [str(x.cue_id).upper() for x in items]
     if not 1 <= len(items) <= 50 or len(set(ids)) != len(ids):
@@ -604,7 +615,7 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
                 expected = result["before"][key]
                 if result["after"]:
                     expected = result["after"].get(key, expected)
-                if _family in {"video", "camera", "text"}:
+                if visual_family:
                     from . import visual
                     hook = getattr(visual, "expected_before_setter", None)
                     if hook is not None:
@@ -637,7 +648,7 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
                 if _family == "cue_list":
                     from .cue_lists import check_dependencies
                     check_dependencies(reader, ws, result["cue_id"], binding["dependencies"])
-                if _family in {"video", "camera", "text"}:
+                if visual_family:
                     from .visual import check_dependencies
                     check_dependencies(reader, ws, result["cue_id"], binding["dependencies"])
                 if remaining_family:
@@ -679,19 +690,19 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
                     setter_error = exc
                 result["executed_operations"].append({**plan, "status": "sent", "reply_error": str(setter_error) if setter_error else None})
                 attempted = False
-                verification_keys = [key] if remaining_family or _family in {"video", "camera", "text"} else list(result["properties"])
+                verification_keys = [key] if remaining_family or visual_family else list(result["properties"])
                 after = _read(reader, ws, result["cue_id"], ["uniqueID", "type", *verification_keys], _family, result["properties"])
                 if remaining_family and binding["dependencies"].get("selector"):
                     from .remaining import selector_snapshot
                     selector = binding["dependencies"]["selector"]
                     after["selector_effects"] = selector_snapshot(reader, ws, result["cue_id"], _family, selector["property"])
                 result["after"] = {**(result["after"] or {}), **after}
-                matched = _same(after.get(key), result["properties"][key] if remaining_family or _family in {"video", "camera", "text"} else plan["args"][0])
+                matched = _same(after.get(key), result["properties"][key] if remaining_family or visual_family else plan["args"][0])
                 if remaining_family:
                     from .remaining import matches
                     matched = matches(key, after.get(key), result["properties"][key], binding["dependencies"],
                                       reader, ws, result["cue_id"], selector_effects=after.get("selector_effects"))
-                if _family in {"video", "camera", "text"}:
+                if visual_family:
                     from .visual import matches
                     matched = matches(key, after.get(key), result["properties"][key], binding["dependencies"], reader, ws, result["cue_id"])
                 if key == "timecodeTrigger/text" and isinstance(after.get(key), str):

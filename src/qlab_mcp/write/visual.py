@@ -272,7 +272,9 @@ for family, input_model, props, kind in (
     ("camera", CameraCueEditInput, CameraCueEditProperties, "Camera"),
     ("text", TextCueEditInput, TextCueEditProperties, "Text"),
 ):
-    control._FAMILIES[family] = (input_model, props, (kind,), f"{family}_basic", f"qlab_edit_{family}_cues")
+    control._FAMILIES[family] = control.EditFamily(
+        input_model, props, (kind,), f"{family}_basic", f"qlab_edit_{family}_cues", adapter="visual"
+    )
 
 _STRUCTURED = {"origin", "anchor", "translation", "scale", "crop", "level", "sliderLevel", "mute/channel", "solo/channel", "videoEffectIndex/enabled", "sliceMarker/time", "sliceMarker/playCount", "inputChannelName", "gang", "addSliceMarker", "deleteSliceMarker", "text/format/shadowOffset", "text/format/fontFamilyAndStyle"}
 _COLORS = {"text/format/" + key for key in ("color", "backgroundColor", "shadowColor", "underlineColor", "strikethroughColor")}
@@ -464,7 +466,7 @@ def preflight(reader, ws, item, family, *, phase_limits=None):
             changes[key] = op["arg_values"] if key in _STRUCTURED else changes[key] if key in _COLORS else op["arg_values"]["value"]
     indexed_dependencies = {}
     for sequence, request in enumerate(generic_requests):
-        validation_item = control._FAMILIES[family][0].model_validate({'cue_id': uid, 'properties': {request['property']: request['args']}})
+        validation_item = control._FAMILIES[family].input_model.model_validate({'cue_id': uid, 'properties': {request['property']: request['args']}})
         _, _, validated_ops, validated_dependencies = preflight(reader, ws, validation_item, family)
         op = validated_ops[0]
         for dependency, value in validated_dependencies.items():
@@ -480,7 +482,7 @@ def preflight(reader, ws, item, family, *, phase_limits=None):
     if len({op['path'] for op in operations}) != len(operations):
         raise ValueError('Duplicate visual destination.')
     before = read(reader, ws, uid, [*control._CONTEXT, *changes], changes)
-    if before["type"] != control._FAMILIES[family][2][0]:
+    if before["type"] != control._FAMILIES[family].cue_types[0]:
         raise ValueError(f"Expected {family} cue.")
     if any(before.get(key) is not False for key in ("isRunning", "isPaused", "isAuditioning")):
         raise ValueError("Source cue must be inactive.")
@@ -545,7 +547,7 @@ def preflight(reader, ws, item, family, *, phase_limits=None):
             raise ValueError(f"{key}: baseline unavailable.")
         if key not in _ACTIONS and key not in {"addSliceMarker", "deleteSliceMarker"}:
             if key not in control.control_applescript.TRIGGER_KEYS:
-                control._FAMILIES[family][1].model_validate({key: before[key]})
+                control._FAMILIES[family].properties.model_validate({key: before[key]})
                 normalize({key: before[key]}, family)
     for key, route in {"stageID": "settings/video/stages", "videoInputPatchID": "settings/video/inputPatchList",
                        "audioInputPatchID": "settings/mic/patchList", "audioOutputPatchID": "settings/audio/patchList"}.items():
@@ -742,7 +744,7 @@ def edit_text_cues(reader, workspace_id, updates, dry_run=None):
 
 def capabilities(kind, result):
     family = kind.lower()
-    model = control._FAMILIES[family][1]
+    model = control._FAMILIES[family].properties
     fields = {field.alias or name for name, field in model.model_fields.items()}
     blocked = {}
     fx_capabilities = video_fx.capabilities(result.video.videoEffects if result.video else None)

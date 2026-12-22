@@ -523,10 +523,7 @@ class QLabWriteMixin:
         verified = True
         try:
             read_cache.invalidate_workspace(self.client, workspace)
-            try:
-                verification = self.get_cue_details(workspace, created_cue_id, "auto")
-            finally:
-                read_cache.invalidate_workspace(self.client, workspace)
+            verification = self.get_cue_details(workspace, created_cue_id, "auto")
             verification_properties = verification.get("properties") if isinstance(verification, dict) else {}
             identity_matches = _created_cue_identity_matches(verification_properties, created_cue_id, qlab_cue_type)
             health = _read_create_health(verification_properties)
@@ -551,7 +548,10 @@ class QLabWriteMixin:
             errors["verification"] = str(exc)
             verification = None
             verified = False
-        structure = _verify_created_structure(self, workspace, created_cue_id, placement, snapshot, batch_tree=batch_tree)
+        try:
+            structure = _verify_created_structure(self, workspace, created_cue_id, placement, snapshot, batch_tree=batch_tree)
+        finally:
+            read_cache.invalidate_workspace(self.client, workspace)
         verification = _merge_create_verification(verification, structure)
         if verification is not None:
             verification["health"] = _read_create_health(verification.get("properties"))

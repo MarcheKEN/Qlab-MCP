@@ -371,61 +371,62 @@ def _execute_delete_batch(
         reply_data: Any = None
         timeout_error: str | None = None
         try:
-            reply = reader.client.request(address, workspace_id=workspace_id)
-            reply_status = getattr(reply, "status", "ok")
-            reply_data = getattr(reply, "data", None)
-        except OscTimeoutError as exc:
-            reply_status = "timeout_pending_readback"
-            timeout_error = str(exc)
-        except Exception as exc:
             try:
-                after = _read_snapshot(reader, workspace_id)
-                exists = item["cue_id"] in after["nodes"]
-            except Exception as readback_exc:
+                reply = reader.client.request(address, workspace_id=workspace_id)
+                reply_status = getattr(reply, "status", "ok")
+                reply_data = getattr(reply, "data", None)
+            except OscTimeoutError as exc:
+                reply_status = "timeout_pending_readback"
+                timeout_error = str(exc)
+            except Exception as exc:
+                try:
+                    after = _read_snapshot(reader, workspace_id)
+                    exists = item["cue_id"] in after["nodes"]
+                except Exception as readback_exc:
+                    return _failure(
+                        workspace_id, plan, results, deleted_count, index,
+                        f"Delete failed and existence readback failed: {readback_exc}",
+                        requested_count=requested_count,
+                        status="indeterminate", attempted=True, uncertain=True,
+                        container_id=container_id,
+                        recursive=recursive,
+                        delete_container=delete_container,
+                        preserved_container_id=preserved_container_id,
+                    )
                 return _failure(
                     workspace_id, plan, results, deleted_count, index,
-                    f"Delete failed and existence readback failed: {readback_exc}",
+                    str(exc), readback={"exists": exists}, reply_status="error", reply_data=reply_data,
                     requested_count=requested_count,
-                    status="indeterminate", attempted=True, uncertain=True,
+                    status=("failed" if deleted_count == 0 else "partial_failed") if isinstance(exc, QLabReplyError) and exists else "indeterminate",
+                    attempted=True, uncertain=not isinstance(exc, QLabReplyError) or not exists,
                     container_id=container_id,
                     recursive=recursive,
                     delete_container=delete_container,
                     preserved_container_id=preserved_container_id,
                 )
-            return _failure(
-                workspace_id, plan, results, deleted_count, index,
-                str(exc), readback={"exists": exists}, reply_status="error", reply_data=reply_data,
-                requested_count=requested_count,
-                status=("failed" if deleted_count == 0 else "partial_failed") if isinstance(exc, QLabReplyError) and exists else "indeterminate",
-                attempted=True, uncertain=not isinstance(exc, QLabReplyError) or not exists,
-                container_id=container_id,
-                recursive=recursive,
-                delete_container=delete_container,
-                preserved_container_id=preserved_container_id,
+
+            if reply_status != "ok" and reply_status != "timeout_pending_readback":
+                return _failure(
+                    workspace_id, plan, results, deleted_count, index,
+                    f"QLab delete reply status was {reply_status!r}.",
+                    requested_count=requested_count,
+                    status="failed" if deleted_count == 0 else "partial_failed",
+                    reply_status=reply_status, reply_data=reply_data, attempted=True,
+                    container_id=container_id,
+                    recursive=recursive,
+                    delete_container=delete_container,
+                    preserved_container_id=preserved_container_id,
+                )
+            verification = _poll_delete_convergence(
+                reader,
+                workspace_id,
+                item,
+                completed_ids={completed["cue_id"] for completed in results},
+                unaffected_neighbors=unaffected_neighbors,
+                preserved_container_id=(container_id if delete_container and item["cue_id"] != container_id else preserved_container_id),
             )
         finally:
             invalidate_workspace_reads(reader, workspace_id)
-
-        if reply_status != "ok" and reply_status != "timeout_pending_readback":
-            return _failure(
-                workspace_id, plan, results, deleted_count, index,
-                f"QLab delete reply status was {reply_status!r}.",
-                requested_count=requested_count,
-                status="failed" if deleted_count == 0 else "partial_failed",
-                reply_status=reply_status, reply_data=reply_data, attempted=True,
-                container_id=container_id,
-                recursive=recursive,
-                delete_container=delete_container,
-                preserved_container_id=preserved_container_id,
-            )
-        verification = _poll_delete_convergence(
-            reader,
-            workspace_id,
-            item,
-            completed_ids={completed["cue_id"] for completed in results},
-            unaffected_neighbors=unaffected_neighbors,
-            preserved_container_id=(container_id if delete_container and item["cue_id"] != container_id else preserved_container_id),
-        )
         if not verification["ok"]:
             return _failure(
                 workspace_id, plan, results, deleted_count, index,

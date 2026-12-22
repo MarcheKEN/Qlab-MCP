@@ -179,3 +179,23 @@ def test_public_tool_schemas(monkeypatch):
             assert edit["items"]["additionalProperties"] is False
 
     asyncio.run(calls())
+
+
+def test_create_roots_invalidates_only_attempted_writes_including_uncertain_reply(monkeypatch):
+    reader = RootWriteReader()
+    invalidated = []
+    reader._read_cache = SimpleNamespace(invalidate_workspace=lambda client, ws: invalidated.append(ws))
+    monkeypatch.setattr(module, "ensure_write_ready", lambda *args: None)
+
+    def send(address, kind):
+        if kind == "cart":
+            raise TimeoutError("ambiguous create")
+        return reader.request(address, kind)
+
+    reader.client.request = send
+    types = ["cue_list", "cue_cart"]
+    plan = module.create_cue_lists(reader, reader.workspace_id, types, dry_run=True)
+    assert plan["ok"] and not invalidated
+    result = module.create_cue_lists(reader, reader.workspace_id, types, dry_run=False, confirm_token=plan["confirm_token"])
+    assert result["status"] == "partial_failed" and result["uncertain_indices"] == [1]
+    assert invalidated == [reader.workspace_id] * 2

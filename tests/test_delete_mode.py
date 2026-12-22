@@ -194,6 +194,10 @@ def test_delete_cues_polls_delayed_readback_until_convergence(
 
     reader = DeleteReader()
     reader.delayed_deletes[FIRST_ID] = 2
+    invalidated_after_removal = []
+    reader._read_cache = SimpleNamespace(
+        invalidate_workspace=lambda client, ws: invalidated_after_removal.append(FIRST_ID not in reader.nodes)
+    )
     monkeypatch.setattr(deletes, "ensure_write_ready", lambda *_: WORKSPACE_ID)
     monkeypatch.setattr(deletes.time, "sleep", lambda _: None)
     planned = deletes.delete_cues(reader, WORKSPACE_ID, [FIRST_ID], dry_run=True)
@@ -205,6 +209,7 @@ def test_delete_cues_polls_delayed_readback_until_convergence(
     assert result["status"] == "deleted_after_convergence"
     assert result["results"][0]["verification_status"] == "confirmed_after_convergence"
     assert result["results"][0]["readback"]["exists"] is False
+    assert invalidated_after_removal and invalidated_after_removal[-1]
 
 
 def test_delete_cues_waits_for_each_batch_item_before_continuing(

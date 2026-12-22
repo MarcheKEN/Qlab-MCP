@@ -693,6 +693,10 @@ def test_move_cues_polls_stale_readback_until_convergence(monkeypatch: pytest.Mo
     reader.client.config.write_dry_run_default = False
     original_children = [reader.first_id, reader.second_id]
     reader.snapshot_reads = 0
+    invalidated_at = []
+    reader._read_cache = SimpleNamespace(
+        invalidate_workspace=lambda client, ws: invalidated_at.append(reader.snapshot_reads)
+    )
     reader.after_set = False
 
     def children(_: str, cue_id: str, **kwargs: Any) -> dict[str, Any]:
@@ -722,6 +726,7 @@ def test_move_cues_polls_stale_readback_until_convergence(monkeypatch: pytest.Mo
     )
 
     assert result["status"] == "moved_after_convergence"
+    assert invalidated_at and invalidated_at[-1] >= 5  # Discard reads started while QLab still showed the old order.
     assert result["results"][0]["verification_status"] == "confirmed_after_convergence"
     assert result["results"][0]["readback"] == {"parent_id": reader.list_id, "index": 1}
 
@@ -3161,6 +3166,21 @@ def test_create_batch_real_executor_preserves_order_and_mixed_types(count, conta
     assert [reader.types[cue_id] for cue_id in ids] == [write_operations.writable_cue_type_label(t) for t in requested]
     replay = reader.create_cues(reader.workspace, requested, dry_run=False, cue_list_id=reader.list_id, confirm_token="invalid")
     assert not replay["ok"] and reader.new_count == count
+
+
+def test_create_invalidates_after_structural_readback(monkeypatch):
+    reader = BatchCreateReader("Cue List", True)
+    events = []
+    reader._read_cache = SimpleNamespace(invalidate_workspace=lambda client, ws: events.append(("invalidate", ws)))
+    verify = write_operations._verify_created_structure
+
+    def observe(*args, **kwargs):
+        events.append(("structure", reader.workspace))
+        return verify(*args, **kwargs)
+
+    monkeypatch.setattr(write_operations, "_verify_created_structure", observe)
+    assert _run_create_batch(reader, ["Memo"])["batch_verified"]
+    assert events == [("invalidate", reader.workspace), ("structure", reader.workspace), ("invalidate", reader.workspace)]
 
 
 def test_create_batch_final_verification_normalizes_uppercase_result_uuids():

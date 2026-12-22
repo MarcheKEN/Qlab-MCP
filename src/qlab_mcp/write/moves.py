@@ -324,40 +324,41 @@ def _execute_linear_batch(
             )
         attempted = before != expected
         try:
-            if not attempted:
+            try:
+                if not attempted:
+                    reply_data = None
+                    reply_status = "skipped_no_op"
+                else:
+                    reply = reader.client.request(
+                        item["address"].replace("{workspace_id}", workspace_id), *item["args"],
+                    )
+                    reply_data = getattr(reply, "data", None)
+                    reply_status = getattr(reply, "status", "ok")
+                    if reply_status != "ok":
+                        raise QLabReplyError(reply_status, reply_data, item["address"])
+            except OscTimeoutError as exc:
                 reply_data = None
-                reply_status = "skipped_no_op"
-            else:
-                reply = reader.client.request(
-                    item["address"].replace("{workspace_id}", workspace_id), *item["args"],
+                reply_status = "timeout_pending_readback"
+                reply_error = str(exc)
+            except Exception as exc:
+                return _execution_failure(
+                    workspace_id, plan, results, moved_count, index, item, str(exc),
+                    attempted=attempted, uncertain=not isinstance(exc, QLabReplyError),
+                    status="partial_failed" if isinstance(exc, QLabReplyError) else "verification_inconclusive",
                 )
-                reply_data = getattr(reply, "data", None)
-                reply_status = getattr(reply, "status", "ok")
-                if reply_status != "ok":
-                    raise QLabReplyError(reply_status, reply_data, item["address"])
-        except OscTimeoutError as exc:
-            reply_data = None
-            reply_status = "timeout_pending_readback"
-            reply_error = str(exc)
-        except Exception as exc:
-            return _execution_failure(
-                workspace_id, plan, results, moved_count, index, item, str(exc),
-                attempted=attempted, uncertain=not isinstance(exc, QLabReplyError),
-                status="partial_failed" if isinstance(exc, QLabReplyError) else "verification_inconclusive",
+
+            expected_children = expected[item["destination_parent_id"]]
+            expected_index = expected_children.index(item["cue_id"])
+            verification = _poll_move_convergence(
+                reader,
+                workspace_id,
+                item["cue_id"],
+                {"parent_id": item["destination_parent_id"], "index": expected_index},
+                expected_tree={parent: expected[parent] for parent in affected_parents},
             )
         finally:
             if attempted:
                 invalidate_workspace_reads(reader, workspace_id)
-
-        expected_children = expected[item["destination_parent_id"]]
-        expected_index = expected_children.index(item["cue_id"])
-        verification = _poll_move_convergence(
-            reader,
-            workspace_id,
-            item["cue_id"],
-            {"parent_id": item["destination_parent_id"], "index": expected_index},
-            expected_tree={parent: expected[parent] for parent in affected_parents},
-        )
         if not verification["ok"]:
             return _execution_failure(
                 workspace_id,

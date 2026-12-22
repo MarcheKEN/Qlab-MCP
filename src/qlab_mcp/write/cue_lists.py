@@ -16,6 +16,7 @@ from uuid import UUID
 
 from ..errors import QLabReplyError, UnsafeWriteOperationError
 from ..osc.addressing import _workspace_address
+from ..runtime.read_cache import invalidate_workspace_reads
 from .moves import _activity_snapshot, _read_snapshot
 from .safety import ensure_write_ready, resolve_dry_run
 from .tokens import decode_confirm_token, encode_confirm_token
@@ -150,43 +151,46 @@ def create_cue_lists(
 
         operation = dict(plan[index], status="sent")
         try:
-            executed.append(operation)
-            reply = reader.client.request(operation["address"], wire_type)
-            if getattr(reply, "status", None) != "ok":
-                raise QLabReplyError(getattr(reply, "status", "error"), getattr(reply, "data", None), operation["address"])
-            cue_id = _created_uuid(getattr(reply, "data", None))
-        except Exception as exc:
-            uncertain = not isinstance(exc, QLabReplyError)
-            failed_results = [*results, {
-                "index": index, "container_type": kind,
-                "status": "verification_failed" if uncertain else "failed",
-                "verified": False, "errors": {"create": str(exc)},
-            }]
-            return _create_result(workspace, container_types, False, status="partial_failed" if results else "verification_failed",
-                                  results=failed_results, planned_operations=plan, executed_operations=executed,
-                                  errors={f"items[{index}]": str(exc)}, attempted_count=index + 1,
-                                  uncertain_indices=[index] if uncertain else [])
-        try:
-            after = _read_snapshot(reader, workspace, root_moves=True)
-            before_roots = expected["children_by_parent"]["__root__"]
-            after_roots = after["children_by_parent"]["__root__"]
-            if after_roots != [*before_roots, cue_id]:
-                raise UnsafeWriteOperationError("Fresh root order did not confirm the created container.")
-            node = after["nodes"].get(cue_id)
-            if node is None or node.get("type") not in ({"Cue Cart", "Cart"} if expected_type == "Cue Cart" else {"Cue List"}):
-                raise UnsafeWriteOperationError("Fresh readback did not confirm the created container type.")
-            if after["children_by_parent"].get(cue_id) != []:
-                raise UnsafeWriteOperationError("Created container was not empty on fresh readback.")
-        except Exception as exc:
-            failed_results = [*results, {
-                "index": index, "container_type": kind, "created_cue_list_id": cue_id,
-                "status": "verification_failed", "verified": False,
-                "errors": {"verification": str(exc)},
-            }]
-            return _create_result(workspace, container_types, False, status="verification_failed" if not results else "partial_failed",
-                                  results=failed_results, planned_operations=plan, executed_operations=executed,
-                                  errors={f"items[{index}]": str(exc)}, attempted_count=index + 1,
-                                  uncertain_indices=[index])
+            try:
+                executed.append(operation)
+                reply = reader.client.request(operation["address"], wire_type)
+                if getattr(reply, "status", None) != "ok":
+                    raise QLabReplyError(getattr(reply, "status", "error"), getattr(reply, "data", None), operation["address"])
+                cue_id = _created_uuid(getattr(reply, "data", None))
+            except Exception as exc:
+                uncertain = not isinstance(exc, QLabReplyError)
+                failed_results = [*results, {
+                    "index": index, "container_type": kind,
+                    "status": "verification_failed" if uncertain else "failed",
+                    "verified": False, "errors": {"create": str(exc)},
+                }]
+                return _create_result(workspace, container_types, False, status="partial_failed" if results else "verification_failed",
+                                      results=failed_results, planned_operations=plan, executed_operations=executed,
+                                      errors={f"items[{index}]": str(exc)}, attempted_count=index + 1,
+                                      uncertain_indices=[index] if uncertain else [])
+            try:
+                after = _read_snapshot(reader, workspace, root_moves=True)
+                before_roots = expected["children_by_parent"]["__root__"]
+                after_roots = after["children_by_parent"]["__root__"]
+                if after_roots != [*before_roots, cue_id]:
+                    raise UnsafeWriteOperationError("Fresh root order did not confirm the created container.")
+                node = after["nodes"].get(cue_id)
+                if node is None or node.get("type") not in ({"Cue Cart", "Cart"} if expected_type == "Cue Cart" else {"Cue List"}):
+                    raise UnsafeWriteOperationError("Fresh readback did not confirm the created container type.")
+                if after["children_by_parent"].get(cue_id) != []:
+                    raise UnsafeWriteOperationError("Created container was not empty on fresh readback.")
+            except Exception as exc:
+                failed_results = [*results, {
+                    "index": index, "container_type": kind, "created_cue_list_id": cue_id,
+                    "status": "verification_failed", "verified": False,
+                    "errors": {"verification": str(exc)},
+                }]
+                return _create_result(workspace, container_types, False, status="verification_failed" if not results else "partial_failed",
+                                      results=failed_results, planned_operations=plan, executed_operations=executed,
+                                      errors={f"items[{index}]": str(exc)}, attempted_count=index + 1,
+                                      uncertain_indices=[index])
+        finally:
+            invalidate_workspace_reads(reader, workspace)
         results.append({"index": index, "container_type": kind, "created_cue_list_id": cue_id,
                         "qlab_type": node["type"], "status": "created", "verified": True})
         expected = after

@@ -73,6 +73,34 @@ def test_create_mixed_root_batch(monkeypatch):
     assert [cue_type for _, cue_type in reader.sent] == ["cuelist", "cart"]
 
 
+def test_identical_root_previews_in_one_second_issue_distinct_tokens(monkeypatch):
+    reader = RootWriteReader()
+    monkeypatch.setattr(module.time, "time", lambda: 1000)
+    first = module.create_cue_lists(reader, reader.workspace_id, ["cue_list"], True)
+    second = module.create_cue_lists(reader, reader.workspace_id, ["cue_list"], True)
+
+    assert first["confirm_token"] != second["confirm_token"]
+    assert reader.sent == []
+
+
+def test_create_roots_rechecks_expiry_after_fresh_preflight(monkeypatch):
+    reader = RootWriteReader()
+    now = 1000
+    monkeypatch.setattr(module.time, "time", lambda: now)
+    plan = module.create_cue_lists(reader, reader.workspace_id, ["cue_cart"], True)
+
+    def advance_clock(*args):
+        nonlocal now
+        now += module._TOKEN_TTL_SECONDS
+
+    monkeypatch.setattr(module, "ensure_write_ready", advance_clock)
+    result = module.create_cue_lists(reader, reader.workspace_id, ["cue_cart"], False, plan["confirm_token"])
+
+    assert result["status"] == "preflight_failed"
+    assert "expired" in result["errors"]["confirm_token"]
+    assert reader.sent == []
+
+
 def test_edit_maps_typed_fields_to_signed_motor(monkeypatch):
     reader = RootWriteReader()
     reader.roots = [{"uniqueID": str(UUID(int=1)).upper(), "type": "Cue List"}]

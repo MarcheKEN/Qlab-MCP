@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import hashlib
 import math
 import secrets
 import struct
-import threading
 import time
 from typing import Any
 
@@ -17,7 +15,7 @@ from ..runtime.read_cache import invalidate_workspace_reads
 from ..write.comparison import SETTINGS_NUMERIC_MATCH_REL_TOLERANCE, numeric_values_match
 from ..write.safety import check_write_readiness, ensure_write_ready, resolve_dry_run
 from ..write.timeouts import AFTER_READ_RETRY_DELAYS, setter_reply_timeout
-from ..write.tokens import decode_confirm_token, encode_confirm_token
+from ..write.tokens import ConfirmationStore, decode_confirm_token, encode_confirm_token
 from .write_registry import WorkspaceSettingsWriteSpec, get_workspace_settings_write_spec
 
 
@@ -25,8 +23,7 @@ SETTINGS_TOKEN_FAMILY = "workspaceSettings"
 SETTINGS_TOKEN_VERSION = 1
 SETTINGS_TOKEN_TTL_SECONDS = 300
 _SETTINGS_TOKEN_SECRET = secrets.token_bytes(32)
-_CONSUMED_SETTINGS_TOKENS: dict[str, int] = {}
-_CONSUMED_SETTINGS_TOKENS_LOCK = threading.RLock()
+_SETTINGS_TOKENS = ConfirmationStore()
 
 
 def _canonical_float32(value: int | float) -> float:
@@ -58,16 +55,11 @@ def _activity_snapshot(reader: Any, workspace_id: str) -> dict[str, Any]:
 
 
 def _consume_settings_token(token: str, payload: dict[str, Any]) -> str | None:
-    digest = hashlib.sha256(token.encode()).hexdigest()
-    expires_at = int(payload.get("expires_at", 0))
-    now = int(time.time())
-    with _CONSUMED_SETTINGS_TOKENS_LOCK:
-        for consumed, expiry in list(_CONSUMED_SETTINGS_TOKENS.items()):
-            if expiry < now:
-                del _CONSUMED_SETTINGS_TOKENS[consumed]
-        if digest in _CONSUMED_SETTINGS_TOKENS:
-            return "confirmation_already_consumed: workspace settings confirm_token has already been used."
-        _CONSUMED_SETTINGS_TOKENS[digest] = expires_at
+    error = _SETTINGS_TOKENS.reserve(token, payload.get("expires_at", 0))
+    if error == "expired":
+        return "confirm_token has expired."
+    if error == "consumed":
+        return "confirmation_already_consumed: workspace settings confirm_token has already been used."
     return None
 
 
@@ -109,7 +101,7 @@ def _token_error(
     )
     if error or payload is None:
         return None, f"confirm_token is invalid ({error or 'malformed'})."
-    if not isinstance(payload.get("expires_at"), int) or payload["expires_at"] < int(time.time()):
+    if not isinstance(payload.get("expires_at"), int) or payload["expires_at"] <= int(time.time()):
         return None, "confirm_token has expired."
     expected = _token_payload(workspace_id, operation, baseline, requested_value, spec)
     for key in ("workspace_id", "operation", "registry_version", "requested_wire_type"):

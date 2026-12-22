@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import hashlib
 import math
 import secrets
-import threading
 import time
 from typing import Any
 from uuid import UUID
@@ -17,7 +15,7 @@ from ..runtime.read_cache import shared_read_cache
 from .allowlist import validate_writable_cue_type, writable_cue_type_label
 from .comparison import is_plain_finite_number as _is_plain_finite_number
 from .safety import check_write_readiness, ensure_write_ready, resolve_dry_run
-from .tokens import decode_confirm_token, encode_confirm_token
+from .tokens import ConfirmationStore, decode_confirm_token, encode_confirm_token
 from .moves import (
     _activity_snapshot as _structural_activity_snapshot,
     _fingerprint as _structural_fingerprint,
@@ -33,8 +31,7 @@ from .cue_lists import create_cue_lists as _create_cue_lists, edit_cue_lists as 
 CREATE_TOKEN_VERSION = 2
 CREATE_TOKEN_TTL_SECONDS = 300
 _CREATE_TOKEN_SECRET = secrets.token_bytes(32)
-_CONSUMED_CREATE_TOKENS: dict[str, int] = {}
-_CONSUMED_CREATE_TOKENS_LOCK = threading.Lock()
+_CREATE_TOKENS = ConfirmationStore()
 CREATE_CUES_TOKEN_VERSION = 2
 CREATE_CUES_TOKEN_TTL_SECONDS = 300
 CREATE_CUES_SOFT_BUDGET_SECONDS = 270.0
@@ -252,7 +249,7 @@ class QLabWriteMixin:
                 errors={"confirm_token": token_error or "create confirmation token is invalid."},
                 message="Create real execution was rejected before any mutating OSC command.",
             )
-        if _create_token_is_consumed(confirm_token):
+        if _CREATE_TOKENS.consumed(confirm_token):
             return _create_failure(
                 workspace,
                 qlab_cue_type,
@@ -701,7 +698,7 @@ class QLabWriteMixin:
                 {"confirm_token": token_error or "Invalid confirmation token."},
                 "preflight_failed", planned_operations, destination=destination,
             )
-        if _create_token_is_consumed(confirm_token):
+        if _CREATE_TOKENS.consumed(confirm_token):
             return _create_cues_failure(
                 workspace, labels, False, placement,
                 {"confirm_token": "confirmation_already_consumed: create sequence token has already been used."},
@@ -1191,7 +1188,7 @@ def _decode_create_cues_token(token: str | None) -> tuple[dict[str, Any] | None,
         return None, "create sequence confirmation token signature is invalid."
     if error == "payload" or payload is None:
         return None, "create sequence confirmation token payload is invalid."
-    if not isinstance(payload.get("expires_at"), int) or payload["expires_at"] < int(time.time()):
+    if not isinstance(payload.get("expires_at"), int) or payload["expires_at"] <= int(time.time()):
         return None, "create sequence confirmation token has expired."
     if not isinstance(payload.get("binding"), dict):
         return None, "create sequence confirmation token payload is invalid."
@@ -1370,7 +1367,7 @@ def _decode_create_token(token: str | None) -> tuple[dict[str, Any] | None, str 
     expires_at = payload.get("expires_at")
     if not isinstance(expires_at, int):
         return None, "create confirmation token payload is invalid."
-    if expires_at < int(time.time()):
+    if expires_at <= int(time.time()):
         return None, "create confirmation token has expired."
     if not isinstance(payload.get("binding"), dict):
         return None, "create confirmation token payload is invalid."
@@ -1380,29 +1377,12 @@ def _decode_create_token(token: str | None) -> tuple[dict[str, Any] | None, str 
 def _consume_create_token(token: str | None, payload: dict[str, Any]) -> str | None:
     if not isinstance(token, str):
         return "create confirmation token is required."
-    digest = hashlib.sha256(token.encode()).hexdigest()
-    expires_at = int(payload.get("expires_at", 0))
-    now = int(time.time())
-    with _CONSUMED_CREATE_TOKENS_LOCK:
-        for consumed, expiry in list(_CONSUMED_CREATE_TOKENS.items()):
-            if expiry < now:
-                del _CONSUMED_CREATE_TOKENS[consumed]
-        if digest in _CONSUMED_CREATE_TOKENS:
-            return "confirmation_already_consumed: create confirm_token has already been used."
-        _CONSUMED_CREATE_TOKENS[digest] = expires_at
+    error = _CREATE_TOKENS.reserve(token, payload.get("expires_at", 0))
+    if error == "expired":
+        return "create confirmation token has expired."
+    if error == "consumed":
+        return "confirmation_already_consumed: create confirm_token has already been used."
     return None
-
-
-def _create_token_is_consumed(token: str | None) -> bool:
-    if not isinstance(token, str):
-        return False
-    digest = hashlib.sha256(token.encode()).hexdigest()
-    now = int(time.time())
-    with _CONSUMED_CREATE_TOKENS_LOCK:
-        for consumed, expiry in list(_CONSUMED_CREATE_TOKENS.items()):
-            if expiry < now:
-                del _CONSUMED_CREATE_TOKENS[consumed]
-        return digest in _CONSUMED_CREATE_TOKENS
 
 
 def _create_failure(

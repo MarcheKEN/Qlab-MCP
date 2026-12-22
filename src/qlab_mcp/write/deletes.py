@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
-import threading
 import time
 from typing import Any
 
@@ -21,7 +20,7 @@ from .moves import (
 )
 from ..runtime.read_cache import invalidate_workspace_reads
 from .safety import ensure_write_ready, resolve_dry_run
-from .tokens import decode_confirm_token, encode_confirm_token
+from .tokens import ConfirmationStore, decode_confirm_token, encode_confirm_token
 
 
 MAX_BATCH_DELETES = 50
@@ -30,8 +29,7 @@ DELETE_TOKEN_TTL_SECONDS = 300
 DELETE_OPERATION_VERSION = 1
 DELETE_CONVERGENCE_DEADLINES_SECONDS = (0.0, 0.25, 0.5, 1.0, 2.0, 4.0, 6.0, 8.0, 10.0)
 _DELETE_TOKEN_SECRET = secrets.token_bytes(32)
-_CONSUMED_DELETE_TOKENS: dict[str, int] = {}
-_CONSUMED_DELETE_TOKENS_LOCK = threading.Lock()
+_DELETE_TOKENS = ConfirmationStore()
 
 
 def delete_cues(
@@ -949,7 +947,7 @@ def _decode_token(token: str | None) -> tuple[dict[str, Any] | None, str | None]
     binding = payload.get("binding")
     if not isinstance(binding, dict) or binding.get("operation_version") != DELETE_OPERATION_VERSION:
         return None, "delete confirmation token operation version is unsupported."
-    if payload["expires_at"] < int(time.time()):
+    if payload["expires_at"] <= int(time.time()):
         return None, "delete confirmation token has expired."
     return payload, None
 
@@ -957,16 +955,11 @@ def _decode_token(token: str | None) -> tuple[dict[str, Any] | None, str | None]
 def _consume_delete_token(token: str | None, payload: dict[str, Any]) -> str | None:
     if not isinstance(token, str):
         return "delete confirmation token is required."
-    digest = hashlib.sha256(token.encode()).hexdigest()
-    now = int(time.time())
-    expires_at = int(payload.get("expires_at", 0))
-    with _CONSUMED_DELETE_TOKENS_LOCK:
-        for consumed, expiry in list(_CONSUMED_DELETE_TOKENS.items()):
-            if expiry < now:
-                del _CONSUMED_DELETE_TOKENS[consumed]
-        if digest in _CONSUMED_DELETE_TOKENS:
-            return "confirmation_already_consumed: delete confirm_token has already been used."
-        _CONSUMED_DELETE_TOKENS[digest] = expires_at
+    error = _DELETE_TOKENS.reserve(token, payload.get("expires_at", 0))
+    if error == "expired":
+        return "delete confirmation token has expired."
+    if error == "consumed":
+        return "confirmation_already_consumed: delete confirm_token has already been used."
     return None
 
 

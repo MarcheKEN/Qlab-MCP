@@ -4,13 +4,31 @@ import base64
 import hashlib
 import hmac
 import json
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+from qlab_mcp.settings.write_operations import _consume_settings_token
+from qlab_mcp.write.cue_lists import _consume_token as _consume_root_token
+from qlab_mcp.write.deletes import _consume_delete_token
+from qlab_mcp.write.operations import _consume_create_token
 from qlab_mcp.write.tokens import decode_confirm_token, encode_confirm_token
 
 
 SECRET = b"fixed-secret"
+
+
+@pytest.mark.parametrize("consume", [
+    _consume_create_token, _consume_root_token, _consume_delete_token, _consume_settings_token,
+])
+def test_one_shot_reservation_excludes_expired_and_concurrent_requests(consume, monkeypatch):
+    monkeypatch.setattr(time, "time", lambda: 1000)
+    assert "expired" in consume("due", {"expires_at": 1000})
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: consume("same", {"expires_at": 1001}), range(2)))
+    assert results.count(None) == 1
+    assert "already" in next(error for error in results if error)
 
 
 def _signed_token(family: str, version: int, encoded: str, secret: bytes = SECRET) -> str:

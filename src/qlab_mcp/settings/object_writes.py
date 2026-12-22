@@ -255,7 +255,7 @@ class ObjectSettingsWriteMixin:
         payload, error = decode_confirm_token(
             confirm_token or "", SETTINGS_TOKEN_FAMILY, SETTINGS_TOKEN_VERSION, _SETTINGS_TOKEN_SECRET,
         )
-        if error or not isinstance(payload, dict) or payload.get("expires_at", 0) < int(time.time()) or any(
+        if error or not isinstance(payload, dict) or payload.get("expires_at", 0) <= int(time.time()) or any(
             payload.get(key) != value for key, value in binding.items()
         ):
             return result("preflight_failed", error="confirm_token invalid, expired, or bound to another value")
@@ -432,7 +432,7 @@ class ObjectSettingsWriteMixin:
         payload, error = decode_confirm_token(
             confirm_token or "", SETTINGS_TOKEN_FAMILY, SETTINGS_TOKEN_VERSION, _SETTINGS_TOKEN_SECRET,
         )
-        if error or not isinstance(payload, dict) or payload.get("expires_at", 0) < int(time.time()) or any(
+        if error or not isinstance(payload, dict) or payload.get("expires_at", 0) <= int(time.time()) or any(
             payload.get(key) != value for key, value in binding.items()
         ):
             return result("preflight_failed", error="confirm_token invalid, expired, or bound to another value")

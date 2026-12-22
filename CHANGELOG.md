@@ -5,8 +5,11 @@
 - Reject indirect Group cycles before issuing move confirmations. Recheck
   number availability on one fresh tree per batch phase, after checking
   Light pull dependencies. Preserve per-cue verification.
-- Invalidate affected workspace reads after attempted cue edits, moves and
-  deletes. Discard in-flight results from the cache after invalidation.
+- Invalidate affected workspace reads after attempted cue edits, moves,
+  deletes, root creations and OSC settings writes. Discard in-flight results
+  from the cache after invalidation.
+- Issue distinct confirmations for identical Cue List or Cart previews.
+  Recheck expiry when reserving create, delete and OSC settings tokens.
 - Limit metadata reads for list and parent searches, report incomplete
   replies and reuse verified creation snapshots only for internal previews.
 - Bind delete confirmations to a digest of the ordered plan. The preview

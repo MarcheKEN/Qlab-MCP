@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
-import threading
 import time
 from typing import Any, Annotated
 
@@ -19,14 +18,13 @@ from ..osc.addressing import _workspace_address
 from ..runtime.read_cache import invalidate_workspace_reads
 from .moves import _activity_snapshot, _read_snapshot
 from .safety import ensure_write_ready, resolve_dry_run
-from .tokens import decode_confirm_token, encode_confirm_token
+from .tokens import ConfirmationStore, decode_confirm_token, encode_confirm_token
 
 
 MAX_CUE_LIST_WRITES = 50
 _TOKEN_TTL_SECONDS = 300
 _TOKEN_SECRET = secrets.token_bytes(32)
-_CONSUMED_TOKENS: dict[str, int] = {}
-_TOKEN_LOCK = threading.Lock()
+_ROOT_TOKENS = ConfirmationStore()
 _ROOT_TYPES = {
     "cue_list": ("cuelist", "Cue List"),
     "cue_cart": ("cart", "Cue Cart"),
@@ -98,6 +96,7 @@ def create_cue_lists(
     if effective_dry_run:
         token = encode_confirm_token("createCueLists", 1, {
             "expires_at": int(time.time()) + _TOKEN_TTL_SECONDS,
+            "nonce": secrets.token_urlsafe(12),
             "binding": binding,
         }, _TOKEN_SECRET)
         results = [
@@ -111,7 +110,7 @@ def create_cue_lists(
     if error or payload is None:
         return _create_result(workspace, container_types, False, status="preflight_failed",
                               planned_operations=plan, errors={"confirm_token": error or "Invalid token."})
-    if _token_is_consumed(confirm_token):
+    if _ROOT_TOKENS.consumed(confirm_token):
         return _create_result(workspace, container_types, False, status="preflight_failed",
                               planned_operations=plan,
                               errors={"confirm_token": "The createCueLists confirmation token has already been consumed."})
@@ -347,32 +346,20 @@ def _decode_token(token: str | None) -> tuple[dict[str, Any] | None, str | None]
     payload, error = decode_confirm_token(token, "createCueLists", 1, _TOKEN_SECRET)
     if error or payload is None:
         return None, "The createCueLists confirmation token is invalid or incompatible."
-    if not isinstance(payload.get("expires_at"), int) or payload["expires_at"] < int(time.time()):
+    if not isinstance(payload.get("expires_at"), int) or payload["expires_at"] <= int(time.time()):
         return None, "The createCueLists confirmation token has expired."
     return payload, None
 
 
 def _consume_token(token: str | None, payload: dict[str, Any]) -> str | None:
-    digest = hashlib.sha256(str(token).encode()).hexdigest()
-    now = int(time.time())
-    with _TOKEN_LOCK:
-        for key, expiry in list(_CONSUMED_TOKENS.items()):
-            if expiry < now:
-                del _CONSUMED_TOKENS[key]
-        if digest in _CONSUMED_TOKENS:
-            return "The createCueLists confirmation token has already been consumed."
-        _CONSUMED_TOKENS[digest] = int(payload["expires_at"])
+    if not isinstance(token, str):
+        return "A createCueLists confirmation token is required."
+    error = _ROOT_TOKENS.reserve(token, payload.get("expires_at", 0))
+    if error == "expired":
+        return "The createCueLists confirmation token has expired."
+    if error == "consumed":
+        return "The createCueLists confirmation token has already been consumed."
     return None
-
-
-def _token_is_consumed(token: str | None) -> bool:
-    digest = hashlib.sha256(str(token).encode()).hexdigest()
-    now = int(time.time())
-    with _TOKEN_LOCK:
-        for key, expiry in list(_CONSUMED_TOKENS.items()):
-            if expiry < now:
-                del _CONSUMED_TOKENS[key]
-        return digest in _CONSUMED_TOKENS
 
 
 def _create_result(

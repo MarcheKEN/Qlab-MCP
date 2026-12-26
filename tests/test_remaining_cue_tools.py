@@ -3,7 +3,7 @@ import pytest
 
 from qlab_mcp.qlab import QLabReader
 from test_control_cue_tools import control_fixture, read_keys
-from test_cue_list_tools import WS
+from test_cue_list_tools import WS, root
 from test_light_group_cue_tools import FIRST, SECOND
 
 
@@ -76,6 +76,34 @@ def test_first_detail_timeout_preserves_identity(kind, selector):
     result = getattr(QLabReader(osc), f"get_{kind.lower()}_cue_details")(WS, FIRST)
     assert result.ok and result.partial and result.identity.type == kind
     assert result.errors
+
+
+@pytest.mark.parametrize("kind", ["Audio", "Mic"])
+@pytest.mark.parametrize("temporary", ["", SECOND, "11111111-1111-1111-1111-111111111111", None])
+def test_auto_fade_distinguishes_temporary_target_from_missing(kind, temporary):
+    osc = control_fixture("Fade")
+    osc.cell_values[SECOND] = {**root(SECOND, kind), "armed": False, "isBroken": False}
+    fade = osc.cell_values[FIRST]
+    fade.update(armed=False, isBroken=False, targetMode=0, patchTargetID="",
+                fadeType=1, levelsMode=0, levels=[[-18.0]], doLevel=[[True]])
+    if temporary is None:
+        del fade["tempCueTargetID"]
+    else:
+        fade["tempCueTargetID"] = temporary
+        if temporary:
+            fade["currentCueTargetID"] = temporary
+            osc.cell_values[temporary] = {**root(temporary, kind), "armed": False, "isBroken": False}
+    result = QLabReader(osc).get_cue_details(WS, FIRST, "auto")
+    assert result["ok"]
+    targets = result["sections"]["targets"]
+    assert targets["cueTargetID"] == SECOND
+    assert result["sections"]["type_specific"]["currentCueTargetID"] == (temporary or SECOND)
+    if temporary is None:
+        assert "tempCueTargetID" not in targets
+    else:
+        assert targets["tempCueTargetID"] == temporary
+    assert "tempCueTargetID" in read_keys(osc)
+    assert sum(addr.endswith("/valuesForKeys") for addr, _ in osc.calls) == 2
 
 
 def test_fade_target_timeout_preserves_fade_detail():

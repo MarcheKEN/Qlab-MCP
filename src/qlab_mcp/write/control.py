@@ -618,6 +618,7 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
     setter_count = sum(len(row["operations"]) for row in results)
     for result, binding in zip(results, bindings, strict=True):
         confirmed_timeout = False
+        fade_source = binding["dependencies"].get("cues", {}).get(result["cue_id"], {}) if _family == "fade" else {}
         for plan in result["planned_operations"]:
             key = plan.get("key", plan["property"])
             attempted = False
@@ -706,12 +707,22 @@ def edit_control_cues(reader, workspace_id, updates, dry_run=None, *, _family="c
                 result["executed_operations"].append({**plan, "status": "sent", "reply_error": str(setter_error) if setter_error else None})
                 attempted = False
                 verification_keys = [key] if remaining_family or visual_family else list(result["properties"])
+                if "currentCueTargetID" in fade_source:
+                    verification_keys.extend(["targetMode", "cueTargetID", "currentCueTargetID", "tempCueTargetID"])
                 after = _read(reader, ws, result["cue_id"], ["uniqueID", "type", *verification_keys], _family, result["properties"])
                 if remaining_family and binding["dependencies"].get("selector"):
                     from .remaining import selector_snapshot
                     selector = binding["dependencies"]["selector"]
                     after["selector_effects"] = selector_snapshot(reader, ws, result["cue_id"], _family, selector["property"])
                 result["after"] = {**(result["after"] or {}), **after}
+                if "currentCueTargetID" in fade_source:
+                    if key in {"cueTargetID", "targetMode"}:
+                        fade_source[key] = result["properties"][key]
+                        fade_source["currentCueTargetID"] = fade_source["cueTargetID"]
+                    if (type(after.get("targetMode")) is not int or any(
+                            after.get(k) != fade_source.get(k, result["before"].get(k))
+                            for k in ("targetMode", "cueTargetID", "currentCueTargetID", "tempCueTargetID"))):
+                        raise ValueError("Fade target changed during verification. No retry was sent.")
                 matched = _same(after.get(key), result["properties"][key] if remaining_family or visual_family else plan["args"][0])
                 if remaining_family:
                     from .remaining import matches

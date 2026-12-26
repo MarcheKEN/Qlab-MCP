@@ -176,6 +176,7 @@ AUTO_FADE_KEYS = (
     "cueTargetID",
     "cueTargetNumber",
     "currentCueTargetID",
+    "tempCueTargetID",
     "targetMode",
     "patchTargetID",
     "audioMapTargetID",

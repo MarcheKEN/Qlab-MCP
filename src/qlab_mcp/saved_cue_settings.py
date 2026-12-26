@@ -591,7 +591,9 @@ def read_saved_cue_object_ownership(reader, workspace_id, cue_id, object_ids):
         return result
 
 
-def read_saved_cue_settings(reader, workspace_id, cue_id):
+def read_saved_cue_settings(reader, workspace_id, cue_id, cache_group=False):
+    from .cues.limits import MAX_SENSITIVE_CUE_RESPONSE_BYTES, serialized_payload_bytes
+    from .runtime.read_cache import client_cache_namespace
     from . import workspace_documents as docs
     from .light_patch.reader import _read_file
     result = dict(status="unavailable", source="saved_archive", settings={}, issues=[])
@@ -600,13 +602,27 @@ def read_saved_cue_settings(reader, workspace_id, cue_id):
         with docs._LOCK:
             before = docs._document(docs._inventory(reader), workspace_id)
             data, identity = _read_file(Path(before["path"]))
-            result.update(inspect_saved_cue(data, cue_id, include_audio_effects=False))
+            digest = hashlib.sha256(data).hexdigest()
+            decode = partial(inspect_saved_cue, data, cue_id, include_audio_effects=False)
+            # Reuse only the pure Group projection. Always recheck the document and file on both sides.
+            if cache_group and getattr(reader, "_read_cache", None) is not None:
+                key = (client_cache_namespace(reader.client), workspace_id, "saved-group", cue_id, digest)
+                result.update(reader._read_cache.get_or_set(
+                    key, reader._cache_ttl(), decode, wait_timeout=reader._bounded_read_timeout(),
+                    cache_if=lambda item: (
+                        item["workspace_id"] == workspace_id and item["cue_type"] == "Group"
+                        and item["status"] == "ready" and set(item["settings"]) == {"playlist_curves"}
+                        and serialized_payload_bytes(item) <= MAX_SENSITIVE_CUE_RESPONSE_BYTES
+                    ),
+                ))
+            else:
+                result.update(decode())
             if result.pop("workspace_id") != workspace_id:
                 raise ValueError("Saved workspace UUID does not match the request.")
             after = docs._document(docs._inventory(reader), workspace_id)
             if before != after or _read_file(Path(before["path"])) != (data, identity):
                 return dict(status="changed_during_read", settings={}, issues=["Document or file changed; enrichment discarded."])
-            result.update(sha256=hashlib.sha256(data).hexdigest(), document_modified=before["modified"],
+            result.update(sha256=digest, document_modified=before["modified"],
                           freshness="possibly_stale" if before["modified"] else "last_saved")
             if len(json.dumps(result, allow_nan=False).encode()) > 2*1024*1024:
                 raise ValueError("Saved cue settings exceed the 2 MiB limit.")
@@ -894,7 +910,10 @@ def enrich_cue_details(reader, result, max_bytes=None):
     if not result.identity:
         return result
     model = CurveSavedCueSettings if result.identity.type in {"Fade", "Group"} else SavedCueSettings
-    result.saved_settings = model.model_validate(read_saved_cue_settings(reader, result.workspace_id, result.cue_id))
+    cache_group = result.identity.type == "Group" and result.profile == "safe"
+    result.saved_settings = model.model_validate(
+        read_saved_cue_settings(reader, result.workspace_id, result.cue_id, cache_group)
+    )
     result.edit_capabilities["saved_settings"] = dict(tool="qlab_edit_saved_cue_settings",
         requires_clean_document=True,
         **({"insert_video_effect_types": list(get_args(InsertEffect.model_fields["effect_type"].annotation))} if result.identity.type == "Video" else {}),

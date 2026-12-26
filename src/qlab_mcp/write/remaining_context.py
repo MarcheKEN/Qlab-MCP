@@ -359,6 +359,16 @@ def validate(reader, ws, uid, family, operations, before, *, phase_limits=None):
 
 def _fade(reader, ws, uid, changes, deps, operations):
     target = _depend(reader, ws, uid, ['targetMode', 'cueTargetID', 'patchTargetID'], deps)
+    if type(target['targetMode']) is not int or target['targetMode'] not in (0, 1):
+        raise ValueError('Fade target mode is unavailable.')
+    if target['targetMode'] == 0 or changes.get('targetMode') == 0:
+        effective = _depend(reader, ws, uid, ['currentCueTargetID', 'tempCueTargetID'], deps)
+        saved = target['cueTargetID']
+        # A dormant cue target can have no current ID until cue mode is selected.
+        current = effective['currentCueTargetID']
+        if ((saved != '' and not _is_uuid(saved)) or effective['tempCueTargetID'] != ''
+                or (current != saved and not (target['targetMode'] == 1 and current == ''))):
+            raise ValueError('Fade needs a stable cue target with no temporary override.')
     names = set(changes)
     if 'cueTargetID' in names:
         cue = changes['cueTargetID']

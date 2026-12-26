@@ -4,7 +4,7 @@ from uuid import UUID
 from copy import deepcopy
 import pytest
 from qlab_mcp.write import remaining, control
-from test_control_cue_writes import Reader, WS, START, MEMO
+from test_control_cue_writes import Reader, WS, START, MEMO, TARGET
 
 @pytest.fixture
 def reader(monkeypatch):
@@ -283,8 +283,8 @@ def test_fade_invalid_geometry_modes_block(reader,property_name,value):
 
 @pytest.mark.parametrize('property_name,value', [('rate', 2), ('doRate', False)])
 def test_fade_rate_controls_for_existing_audio_target_are_blocked(reader, property_name, value):
-    from test_control_cue_writes import TARGET
-    reader.values[START].update(type='Fade', cueTargetID=TARGET, patchTargetID='', targetMode=0,
+    reader.values[START].update(type='Fade', cueTargetID=TARGET, currentCueTargetID=TARGET,
+        tempCueTargetID='', patchTargetID='', targetMode=0,
         geoMode=0, doOpacity=True, doRate=True, doRotation=False, doScale=False, doTranslation=False,
         rotationType=1, levelsMode=0, rate=1)
     reader.values[TARGET].update(type='Audio', isBroken=False, isWarning=False, isRunning=False, isPaused=False)
@@ -294,14 +294,97 @@ def test_fade_rate_controls_for_existing_audio_target_are_blocked(reader, proper
 
 
 def test_fade_rate_remains_available_for_video_target(reader):
-    from test_control_cue_writes import TARGET
-    reader.values[START].update(type='Fade', cueTargetID=TARGET, patchTargetID='', targetMode=0,
+    reader.values[START].update(type='Fade', cueTargetID=TARGET, currentCueTargetID=TARGET,
+        tempCueTargetID='', patchTargetID='', targetMode=0,
         geoMode=0, doOpacity=False, doRate=True, doRotation=False, doScale=False, doTranslation=False,
         rotationType=1, levelsMode=0, rate=1)
     reader.values[TARGET].update(type='Video', isBroken=False, isWarning=False, isRunning=False, isPaused=False)
     result = remaining.edit_remaining_cues(reader, WS, [{'cue_id': START,
         'properties': {'rate': 2}}], True, family='fade')
     assert result['ok'] and not reader.setters
+
+
+@pytest.fixture
+def fade_reader(reader):
+    reader.values[START].update(type='Fade', armed=False, allowsEditingDuration=True,
+        targetMode=0, cueTargetID=TARGET, currentCueTargetID=TARGET, tempCueTargetID='',
+        patchTargetID='', levelsMode=0, geoMode=0, rotationType=1,
+        stopTargetWhenDone=True, doLevel=[[True]], doRate=False, doOpacity=False,
+        doRotation=False, doScale=False, doTranslation=False)
+    reader.values[TARGET].update(type='Audio', armed=False)
+    return reader
+
+
+@pytest.mark.parametrize('override', [
+    {'targetMode': False}, {'targetMode': 2}, {'cueTargetID': 'bad', 'currentCueTargetID': 'bad'},
+    {'tempCueTargetID': None}, {'currentCueTargetID': None}, {'currentCueTargetID': MEMO},
+    {'currentCueTargetID': MEMO, 'tempCueTargetID': MEMO},
+])
+def test_fade_needs_an_unambiguous_target_before_confirmation(fade_reader, override):
+    fade_reader.values[START].update(override)
+    items = [{'cue_id': START, 'properties': {'stopTargetWhenDone': False}}]
+    result = remaining.edit_remaining_cues(fade_reader, WS, items, True, family='fade')
+    assert not result['ok'] and not result['results'][0]['planned_operations']
+    assert not fade_reader.setters
+
+
+def test_fade_temporary_target_invalidates_confirmation_even_if_same_id(fade_reader):
+    items = confirmed(fade_reader, [{'cue_id': START, 'properties': {'stopTargetWhenDone': False}}], 'fade')
+    fade = fade_reader.values[START]
+    fade['tempCueTargetID'] = fade['cueTargetID']
+    result = remaining.edit_remaining_cues(fade_reader, WS, items, False, family='fade')
+    assert not result['ok'] and not fade_reader.setters
+
+
+@pytest.mark.parametrize('drifted', [
+    {'tempCueTargetID': MEMO, 'currentCueTargetID': MEMO},
+    {'targetMode': 0.000001}, {'cueTargetID': MEMO}, {'currentCueTargetID': None},
+])
+def test_fade_target_drift_after_setter_stops_batch(fade_reader, drifted):
+    items = confirmed(fade_reader, [{'cue_id': START, 'properties': {'stopTargetWhenDone': False, 'duration': 3}}], 'fade')
+    request = fade_reader._request
+    def drift(address, *args, **kwargs):
+        response = request(address, *args, **kwargs)
+        if args:
+            fade_reader.values[START].update(drifted)
+        return response
+    fade_reader._request = drift
+    result = remaining.edit_remaining_cues(fade_reader, WS, items, False, family='fade')
+    assert result['status'] == 'partial_failed' and len(fade_reader.setters) == 1
+    assert result['results'][0]['status'] == 'verification_inconclusive'
+
+
+@pytest.mark.parametrize('follows', [True, False])
+def test_fade_visual_assignment_verifies_effective_target(fade_reader, follows):
+    fade_reader.values[START].update(cueTargetID='', currentCueTargetID='', doLevel=[[False]], doOpacity=True)
+    fade_reader.values[TARGET]['type'] = 'Video'
+    items = confirmed(fade_reader, [{'cue_id': START, 'properties': {'cueTargetID': TARGET}}], 'fade')
+    request = fade_reader._request
+    def assign(address, *args, **kwargs):
+        response = request(address, *args, **kwargs)
+        if args and follows:
+            fade_reader.values[START]['currentCueTargetID'] = TARGET
+        return response
+    fade_reader._request = assign
+    result = remaining.edit_remaining_cues(fade_reader, WS, items, False, family='fade')
+    assert result['ok'] is follows and len(fade_reader.setters) == 1
+    assert result['results'][0]['after']['currentCueTargetID'] == (TARGET if follows else '')
+
+
+def test_fade_can_select_a_healthy_dormant_visual_target(fade_reader):
+    fade_reader.values[START].update(targetMode=1, currentCueTargetID='', patchTargetID=str(UUID(int=100)),
+        doLevel=[[False]], doOpacity=True)
+    fade_reader.values[TARGET]['type'] = 'Video'
+    items = confirmed(fade_reader, [{'cue_id': START, 'properties': {'targetMode': 0}}], 'fade')
+    request = fade_reader._request
+    def select(address, *args, **kwargs):
+        response = request(address, *args, **kwargs)
+        if args:
+            fade_reader.values[START]['currentCueTargetID'] = TARGET
+        return response
+    fade_reader._request = select
+    result = remaining.edit_remaining_cues(fade_reader, WS, items, False, family='fade')
+    assert result['ok'] and fade_reader.setters == [(START, 'targetMode', (0,))]
 
 
 def test_level_readback_accepts_qlab_quantization():
@@ -737,7 +820,8 @@ def test_file_target_readback_does_not_hide_broken_media(reader):
     assert remaining.matches('fileTarget', '/tmp/valid.mid', '/tmp/valid.mid', {}, reader, WS, START)
 
 def test_fade_mode_cannot_activate_incompatible_dormant_target(reader):
-    reader.values[START].update(type='Fade', cueTargetID=MEMO, patchTargetID=str(UUID(int=100)), targetMode=1,
+    reader.values[START].update(type='Fade', cueTargetID=MEMO, currentCueTargetID=MEMO, tempCueTargetID='',
+        patchTargetID=str(UUID(int=100)), targetMode=1,
         doOpacity=False, doRate=False, doRotation=False, doScale=False, doTranslation=False, doLevel=[[True]])
     reader.values[MEMO]['type'] = 'Memo'
     result = remaining.edit_remaining_cues(reader, WS, [{'cue_id': START,

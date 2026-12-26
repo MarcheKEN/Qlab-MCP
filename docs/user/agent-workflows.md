@@ -23,6 +23,10 @@ details expose the last-saved Fade shapes and trajectory type separately.
 `saved_settings.freshness` says whether unsaved workspace changes can make
 these values stale. Unknown curve fields or types produce partial results.
 These Group and Fade curve reads do not enable curve writes.
+With the `safe` profile, Group details can reuse complete saved Playlist curves
+within the read TTL for the same endpoint, workspace, cue and file SHA-256.
+Each call still checks the document and file twice. Technical reads and a
+zero TTL bypass curve reuse. Use a scoped list for order and child summaries.
 
 See also [Control and organization cues](#control-and-organization-cues).
 

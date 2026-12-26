@@ -1,4 +1,4 @@
-"""Short-lived shared cache for repeated read-only QLab OSC calls."""
+"""Short-lived shared cache for read-only QLab calls and saved Group projections."""
 
 from __future__ import annotations
 
@@ -42,6 +42,7 @@ class ReadCache:
         factory: Callable[[], Any],
         *,
         wait_timeout: float | None = None,
+        cache_if: Callable[[Any], bool] | None = None,
     ) -> Any:
         if ttl <= 0:
             return factory()
@@ -73,6 +74,7 @@ class ReadCache:
 
         try:
             value = factory()
+            store = cache_if is None or cache_if(value)
         except BaseException as exc:
             with self._lock:
                 if self._inflight.get(key) is inflight:
@@ -83,9 +85,10 @@ class ReadCache:
         with self._lock:
             # Invalidation can replace the owner while its read is in progress.
             if self._inflight.get(key) is inflight:
-                expires_at = time.monotonic() + ttl
-                self._entries[key] = _CacheEntry(expires_at=expires_at, value=value)
-                self._next_expiry = min(self._next_expiry, expires_at)
+                if store:
+                    expires_at = time.monotonic() + ttl
+                    self._entries[key] = _CacheEntry(expires_at=expires_at, value=value)
+                    self._next_expiry = min(self._next_expiry, expires_at)
                 inflight.value = value
                 self._inflight.pop(key, None)
                 inflight.event.set()

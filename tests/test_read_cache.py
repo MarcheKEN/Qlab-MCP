@@ -8,6 +8,19 @@ from qlab_mcp.runtime.read_cache import ReadCache, _CacheEntry
 
 
 class ReadCacheTests(unittest.TestCase):
+    def test_filtered_results_and_filter_errors_release_inflight_reads(self) -> None:
+        cache = ReadCache()
+        assert cache.get_or_set("key", 10, lambda: "partial", cache_if=lambda _: False) == "partial"
+        assert not cache._entries and not cache._inflight
+
+        def reject(_):
+            raise ValueError("unverified")
+
+        with self.assertRaisesRegex(ValueError, "unverified"):
+            cache.get_or_set("key", 10, lambda: "invalid", cache_if=reject)
+        assert not cache._entries and not cache._inflight
+        assert cache.get_or_set("key", 10, lambda: "fresh") == "fresh"
+
     def test_expiry_time_is_sampled_while_cache_lock_is_held(self) -> None:
         cache = ReadCache()
 
